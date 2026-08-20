@@ -1,0 +1,1452 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+<title>⚔️ The Iron Crown — Animation Pack</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<style>
+  :root{
+    --ink-dark:#140d08;
+    --parchment-line:#5a3f2a;
+    --gold:#c9a24b;
+    --hud-bg:rgba(20,13,8,0.88);
+    --panel-bg:rgba(20,13,8,0.94);
+  }
+  *{ box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html,body{
+    margin:0; padding:0; width:100%; height:100%;
+    background:#0b0705; overflow:hidden;
+    -webkit-text-size-adjust:100%; overscroll-behavior:none;
+  }
+  body{
+    font-family:'Georgia','Times New Roman',serif;
+    color:#e8d5b5;
+    display:flex; flex-direction:column;
+    min-height:100dvh; min-height:100vh;
+  }
+  /* ---- top HUD: thin chrome, own horizontal scroll region ---- */
+  #hud{
+    flex:0 0 auto;
+    display:flex; align-items:center; justify-content:space-between; gap:10px;
+    padding:8px 12px; background:var(--hud-bg);
+    border-bottom:1px solid var(--parchment-line);
+  }
+  #hud h1{ font-size:13px; margin:0; color:var(--gold); letter-spacing:1.5px; text-transform:uppercase; font-weight:normal; white-space:nowrap; }
+  #hud .readout{ color:#a3906f; font-size:10.5px; text-align:right; line-height:1.4; }
+  #hud .readout b{ color:#e8d5b5; font-weight:normal; }
+
+  /* ---- category tab bar: independent horizontal scroll ---- */
+  #tabs{
+    flex:0 0 auto; display:flex; gap:6px;
+    padding:8px 10px; background:rgba(20,13,8,0.7);
+    border-bottom:1px solid var(--parchment-line);
+    overflow-x:auto; -webkit-overflow-scrolling:touch; white-space:nowrap;
+  }
+  #tabs button{
+    font-family:'Georgia',serif; font-size:11px; letter-spacing:.3px;
+    background:#2a1c10; border:1px solid var(--parchment-line); color:#c9b48a;
+    padding:7px 12px; border-radius:8px; cursor:pointer; flex:0 0 auto;
+  }
+  #tabs button.active{ background:#3a2a15; border-color:var(--gold); color:var(--gold); }
+
+  /* ---- 3D viewport: the ONLY element that opts out of native scroll/zoom ---- */
+  #viewport{ flex:1 1 auto; position:relative; width:100%; min-height:0; touch-action:none; background:radial-gradient(ellipse at 50% 30%, #241608 0%, #0b0705 75%); }
+  #stage{ display:block; width:100%; height:100%; }
+  #viewFrame{ position:absolute; inset:0; pointer-events:none; box-shadow:inset 0 0 60px rgba(0,0,0,.6), inset 0 0 0 1px rgba(0,0,0,.4); }
+  #animLabel{
+    position:absolute; left:10px; top:10px; pointer-events:none;
+    background:var(--hud-bg); border:1px solid var(--parchment-line); border-radius:8px;
+    padding:6px 10px; max-width:70%;
+  }
+  #animLabel .cat{ font-size:9px; letter-spacing:1px; text-transform:uppercase; color:#a3906f; }
+  #animLabel .name{ font-size:13px; color:var(--gold); }
+  #resetViewBtn{
+    position:absolute; right:10px; top:10px; z-index:20;
+    width:34px; height:34px; border-radius:50%;
+    background:var(--hud-bg); border:1px solid var(--parchment-line); color:var(--gold);
+    font-size:15px; display:flex; align-items:center; justify-content:center; cursor:pointer;
+  }
+  #hint{
+    position:absolute; left:50%; bottom:10px; transform:translateX(-50%); pointer-events:none;
+    font-size:10px; color:#8b7355; background:var(--hud-bg); border:1px solid var(--parchment-line);
+    padding:4px 10px; border-radius:20px; opacity:.85; white-space:nowrap;
+  }
+  #boot{
+    position:absolute; inset:0; background:#0b0705; display:flex; flex-direction:column;
+    align-items:center; justify-content:center; z-index:99; transition:opacity .4s ease;
+    gap:10px;
+  }
+  #boot .glyph{ font-size:34px; }
+  #boot .msg{ font-size:12px; color:#a3906f; letter-spacing:1px; }
+  #boot.hidden{ opacity:0; pointer-events:none; }
+  #fallback{
+    position:absolute; inset:0; background:#0b0705; display:none; flex-direction:column;
+    align-items:center; justify-content:center; z-index:100; padding:24px; text-align:center; gap:14px;
+  }
+  #fallback.show{ display:flex; }
+  #fallback .glyph{ font-size:34px; }
+  #fallback h2{ font-size:14px; color:var(--gold); letter-spacing:1px; margin:0; text-transform:uppercase; }
+  #fallback p{ font-size:12px; color:#c9b48a; line-height:1.6; max-width:320px; margin:0; }
+  #fallback pre{
+    font-size:10px; color:#8b7355; background:rgba(0,0,0,.35); border:1px solid var(--parchment-line);
+    border-radius:8px; padding:8px 10px; max-width:320px; max-height:120px; overflow:auto; text-align:left;
+    white-space:pre-wrap; word-break:break-word; margin:0;
+  }
+
+  /* ---- bottom sheet: scrollable list of animations for active category ---- */
+  #animPanel{
+    flex:0 0 auto; background:var(--panel-bg); border-top:1px solid var(--parchment-line);
+    max-height:34vh; display:flex; flex-direction:column;
+    padding-bottom:env(safe-area-inset-bottom,0px);
+  }
+  #panelHead{ flex:0 0 auto; display:flex; align-items:center; justify-content:space-between; padding:8px 12px 4px; }
+  #panelHead .catName{ font-size:11px; letter-spacing:1px; text-transform:uppercase; color:var(--gold); }
+  #panelHead .count{ font-size:10px; color:#8b7355; }
+  #animList{
+    flex:1 1 auto; overflow-y:auto; -webkit-overflow-scrolling:touch;
+    display:grid; grid-template-columns:1fr 1fr; gap:6px;
+    padding:4px 10px 12px;
+  }
+  #animList button{
+    font-family:'Georgia',serif; font-size:11.5px; text-align:left;
+    background:#20140b; border:1px solid var(--parchment-line); color:#e8d5b5;
+    padding:9px 10px; border-radius:8px; cursor:pointer; line-height:1.3;
+  }
+  #animList button .sub{ display:block; font-size:9px; color:#8b7355; margin-top:2px; }
+  #animList button.active{ background:#3a2a15; border-color:var(--gold); color:var(--gold); }
+  #animList button.active .sub{ color:#c9a24b; opacity:.75; }
+  #animList button:active{ background:#3a2a15; }
+</style>
+</head>
+<body>
+
+  <div id="hud">
+    <h1>⚔️ Iron Crown — Anim Pack</h1>
+    <div class="readout">mobile-optimized · <b id="fpsReadout">--</b> fps</div>
+  </div>
+
+  <div id="tabs"></div>
+
+  <div id="viewport">
+    <canvas id="stage"></canvas>
+    <div id="viewFrame"></div>
+    <div id="animLabel"><div class="cat" id="animLabelCat">—</div><div class="name" id="animLabelName">—</div></div>
+    <button id="resetViewBtn" title="Reset view">⟳</button>
+    <div id="hint">drag to orbit · pinch to zoom</div>
+    <div id="boot"><div class="glyph">⚔️</div><div class="msg">Forging the battlefield…</div></div>
+    <div id="fallback">
+      <div class="glyph">🛡️</div>
+      <h2>3D view unavailable here</h2>
+      <p>This preview pane couldn't start 3D rendering (no WebGL, or the CDN script didn't load). Try opening this file directly in Safari/Chrome, or downloading it and opening it from your files.</p>
+      <pre id="fallbackDetail"></pre>
+    </div>
+  </div>
+
+  <div id="animPanel">
+    <div id="panelHead"><div class="catName" id="panelCatName">Movement</div><div class="count" id="panelCount"></div></div>
+    <div id="animList"></div>
+  </div>
+
+<script>
+(function(){
+  'use strict';
+
+  // ======================================================================
+  // GRACEFUL DEGRADATION: some in-app preview panes have no network access
+  // (so the Three.js CDN script never loads) or no WebGL support. Detect
+  // both up front and show a readable message instead of a silent crash.
+  // ======================================================================
+  function showFallback(detail){
+    var boot = document.getElementById('boot');
+    if(boot) boot.classList.add('hidden');
+    var fb = document.getElementById('fallback');
+    if(fb) fb.classList.add('show');
+    var det = document.getElementById('fallbackDetail');
+    if(det && detail) det.textContent = String(detail).slice(0, 600);
+  }
+  if(typeof THREE === 'undefined'){
+    showFallback('Three.js failed to load from the CDN (no network access in this preview).');
+    return;
+  }
+  var webglOK = false;
+  try{
+    var testCanvas = document.createElement('canvas');
+    webglOK = !!(window.WebGLRenderingContext && (testCanvas.getContext('webgl') || testCanvas.getContext('experimental-webgl') || testCanvas.getContext('webgl2')));
+  }catch(e){ webglOK = false; }
+  if(!webglOK){
+    showFallback('WebGL is not available in this preview context.');
+    return;
+  }
+
+  try {
+  runIronCrownAnimPack();
+  } catch(bootErr){
+    showFallback('Startup error: ' + (bootErr && (bootErr.stack || bootErr.message) || bootErr));
+  }
+
+  function runIronCrownAnimPack(){
+
+  // ======================================================================
+  // MATH / EASING HELPERS
+  // ======================================================================
+  const PI = Math.PI, TAU = Math.PI*2;
+  function clamp(v,a,b){ return Math.max(a,Math.min(b,v)); }
+  function lerp(a,b,t){ return a+(b-a)*t; }
+  function deg(d){ return d*PI/180; }
+  function easeInOutSine(x){ return -(Math.cos(PI*x)-1)/2; }
+  function easeOutBack(x){ const c1=1.70158,c3=c1+1; return 1+c3*Math.pow(x-1,3)+c1*Math.pow(x-1,2); }
+  function easeOutCubic(x){ return 1-Math.pow(1-x,3); }
+  function easeInCubic(x){ return x*x*x; }
+  function tri01(t){ const p=((t%1)+1)%1; return p<0.5? p*2 : 2-p*2; } // 0->1->0 smooth-ish triangle over period 1
+  function smooth01(t){ return easeInOutSine(clamp(t,0,1)); }
+  // envelope: 0..1..0 with distinct windup/hold/recover fractions inside a unit cycle
+  function envelope(u, a, b){ // rises 0->1 over [0,a], holds/peaks near b, falls to 0 over [b,1]
+    if(u<a) return smooth01(u/a);
+    if(u<b) return 1;
+    return 1-smooth01((u-b)/(1-b));
+  }
+
+  // ======================================================================
+  // RENDERER / SCENE / CAMERA
+  // ======================================================================
+  const canvas = document.getElementById('stage');
+  const viewport = document.getElementById('viewport');
+  let renderer;
+  try {
+    renderer = new THREE.WebGLRenderer({ canvas, antialias:true, alpha:false, powerPreference:'low-power' });
+  } catch (rendererErr) {
+    showFallback('WebGL context creation failed: ' + (rendererErr && rendererErr.message || rendererErr));
+    return;
+  }
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio||1, 1.75));
+  renderer.setClearColor(0x0b0705, 1);
+
+  const scene = new THREE.Scene();
+  scene.fog = new THREE.Fog(0x0b0705, 9, 22);
+
+  const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 100);
+
+  const hemi = new THREE.HemisphereLight(0x8a7860, 0x1a1208, 0.9);
+  scene.add(hemi);
+  const sun = new THREE.DirectionalLight(0xffe2b0, 1.0);
+  sun.position.set(3, 6, 4);
+  scene.add(sun);
+  const rim = new THREE.DirectionalLight(0x5a6a8a, 0.35);
+  rim.position.set(-4, 3, -5);
+  scene.add(rim);
+
+  // ground
+  const groundGeo = new THREE.CircleGeometry(9, 24);
+  const groundMat = new THREE.MeshLambertMaterial({ color:0x2c2013 });
+  const ground = new THREE.Mesh(groundGeo, groundMat);
+  ground.rotation.x = -PI/2;
+  scene.add(ground);
+  // faint ring to sell scale
+  const ringGeo = new THREE.RingGeometry(2.6, 2.65, 32);
+  const ring = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color:0x6b4a2c, transparent:true, opacity:0.25, side:THREE.DoubleSide }));
+  ring.rotation.x = -PI/2; ring.position.y = 0.01;
+  scene.add(ring);
+
+  function resize(){
+    const w = viewport.clientWidth, h = viewport.clientHeight;
+    renderer.setSize(w, h, false);
+    camera.aspect = w / Math.max(h,1);
+    camera.updateProjectionMatrix();
+  }
+  window.addEventListener('resize', resize);
+
+  // ======================================================================
+  // ORBIT CAMERA
+  // ======================================================================
+  const orbit = { theta:deg(35), phi:deg(62), radius:3.4, target:new THREE.Vector3(0,1,0), minR:1.4, maxR:11 };
+  let currentPreset = null;
+  function applyPreset(p){
+    currentPreset = p;
+    orbit.theta = deg(p.theta); orbit.phi = deg(p.phi); orbit.radius = p.radius;
+    orbit.target.set(0, p.targetY, 0);
+    orbit.minR = p.minR || 1.4; orbit.maxR = p.maxR || 11;
+  }
+  function updateCamera(){
+    const s = Math.sin(orbit.phi);
+    camera.position.x = orbit.target.x + orbit.radius * s * Math.sin(orbit.theta);
+    camera.position.z = orbit.target.z + orbit.radius * s * Math.cos(orbit.theta);
+    camera.position.y = orbit.target.y + orbit.radius * Math.cos(orbit.phi);
+    camera.lookAt(orbit.target);
+  }
+
+  // pointer drag (single finger / mouse) to orbit
+  let dragId = null, lastX=0, lastY=0;
+  const activePointers = new Map();
+  viewport.addEventListener('pointerdown', (e)=>{
+    activePointers.set(e.pointerId, {x:e.clientX,y:e.clientY});
+    if(activePointers.size===1){ dragId = e.pointerId; lastX=e.clientX; lastY=e.clientY; }
+    else { dragId = null; } // second finger -> hand off to pinch
+    viewport.setPointerCapture && viewport.setPointerCapture(e.pointerId);
+  });
+  viewport.addEventListener('pointermove', (e)=>{
+    if(!activePointers.has(e.pointerId)) return;
+    activePointers.set(e.pointerId, {x:e.clientX,y:e.clientY});
+    if(activePointers.size===2){
+      const pts = Array.from(activePointers.values());
+      const d = Math.hypot(pts[0].x-pts[1].x, pts[0].y-pts[1].y);
+      if(pinchLastDist!=null){
+        const delta = d - pinchLastDist;
+        orbit.radius = clamp(orbit.radius - delta*0.012, orbit.minR, orbit.maxR);
+      }
+      pinchLastDist = d;
+      return;
+    }
+    if(dragId===e.pointerId){
+      const dx = e.clientX-lastX, dy = e.clientY-lastY;
+      lastX=e.clientX; lastY=e.clientY;
+      orbit.theta -= dx*0.0065;
+      orbit.phi = clamp(orbit.phi - dy*0.0065, deg(18), deg(88));
+    }
+  });
+  let pinchLastDist = null;
+  function releasePointer(e){
+    activePointers.delete(e.pointerId);
+    if(activePointers.size<2) pinchLastDist=null;
+    if(activePointers.size===1){
+      const [id,pt] = Array.from(activePointers.entries())[0];
+      dragId = id; lastX=pt.x; lastY=pt.y;
+    } else if(activePointers.size===0){ dragId=null; }
+  }
+  viewport.addEventListener('pointerup', releasePointer);
+  viewport.addEventListener('pointercancel', releasePointer);
+  viewport.addEventListener('wheel', (e)=>{
+    e.preventDefault();
+    orbit.radius = clamp(orbit.radius + e.deltaY*0.0022, orbit.minR, orbit.maxR);
+  }, { passive:false });
+  document.getElementById('resetViewBtn').addEventListener('click', ()=>{
+    if(currentPreset) applyPreset(currentPreset);
+  });
+
+  // ======================================================================
+  // MATERIAL / GEOMETRY HELPERS
+  // ======================================================================
+  const matCache = new Map();
+  function mat(color){
+    if(!matCache.has(color)) matCache.set(color, new THREE.MeshLambertMaterial({ color }));
+    return matCache.get(color);
+  }
+  function boxMesh(w,h,d,color){ return new THREE.Mesh(new THREE.BoxGeometry(w,h,d), mat(color)); }
+  function sphereMesh(r,color,seg){ seg=seg||6; return new THREE.Mesh(new THREE.SphereGeometry(r,seg,Math.max(4,seg-2)), mat(color)); }
+  function cylMesh(rt,rb,h,color,seg){ seg=seg||6; return new THREE.Mesh(new THREE.CylinderGeometry(rt,rb,h,seg,1), mat(color)); }
+
+  // a "bone": pivot rotates, mesh hangs from pivot toward `end`, `end` is where the next bone attaches
+  function boneDown(length, r0, r1, color, seg){
+    const geo = new THREE.CylinderGeometry(r1, r0, length, seg||6, 1);
+    geo.translate(0, -length/2, 0);
+    const mesh = new THREE.Mesh(geo, mat(color));
+    const pivot = new THREE.Group(); pivot.add(mesh);
+    const end = new THREE.Group(); end.position.set(0,-length,0); pivot.add(end);
+    return { pivot, end, mesh };
+  }
+  function boneUp(length, r0, r1, color, seg){
+    const geo = new THREE.CylinderGeometry(r1, r0, length, seg||6, 1);
+    geo.translate(0, length/2, 0);
+    const mesh = new THREE.Mesh(geo, mat(color));
+    const pivot = new THREE.Group(); pivot.add(mesh);
+    const end = new THREE.Group(); end.position.set(0,length,0); pivot.add(end);
+    return { pivot, end, mesh };
+  }
+  function group(){ return new THREE.Group(); }
+  function hideAll(objs){ objs.forEach(o=>{ if(o) o.visible=false; }); }
+
+  // ======================================================================
+  // HUMANOID RIG
+  // ======================================================================
+  function createHumanoid(scheme){
+    scheme = Object.assign({ skin:0xcf9d74, cloth:0x5a3f2a, armor:0x777d82, hair:0x241708, trim:0xc9a24b }, scheme||{});
+    const root = group();
+    const hips = group(); hips.position.set(0, 0.92, 0); root.add(hips);
+    hips.add(boxMesh(0.30,0.15,0.20, scheme.cloth));
+
+    const spineLower = boneUp(0.26, 0.115, 0.135, scheme.cloth); hips.add(spineLower.pivot);
+    const spineUpper = boneUp(0.24, 0.135, 0.12, scheme.armor); spineLower.end.add(spineUpper.pivot);
+    spineUpper.mesh.geometry = new THREE.BoxGeometry(0.30,0.24,0.17); spineUpper.mesh.geometry.translate(0,0.12,0);
+    const neck = boneUp(0.08, 0.045, 0.05, scheme.skin); spineUpper.end.add(neck.pivot);
+    const head = group(); neck.end.add(head);
+    head.add(Object.assign(boxMesh(0.19,0.20,0.19, scheme.skin), { position:new THREE.Vector3(0,0.10,0) }));
+    head.add(Object.assign(boxMesh(0.205,0.07,0.205, scheme.hair), { position:new THREE.Vector3(0,0.195,0) }));
+
+    function makeArm(side){
+      const sx = side==='L' ? -0.27 : 0.27;
+      const upperArm = boneDown(0.27, 0.052, 0.045, scheme.armor);
+      upperArm.pivot.position.set(sx, -0.02, 0);
+      spineUpper.end.add(upperArm.pivot);
+      const forearm = boneDown(0.25, 0.043, 0.036, scheme.skin);
+      upperArm.end.add(forearm.pivot);
+      const hand = group(); forearm.end.add(hand);
+      hand.add(Object.assign(boxMesh(0.07,0.10,0.07, scheme.skin), { position:new THREE.Vector3(0,-0.05,0) }));
+      const weaponSlot = group(); weaponSlot.position.set(0,-0.10,0); hand.add(weaponSlot);
+      return { shoulder:upperArm.pivot, elbow:forearm.pivot, hand, weaponSlot, restX: side==='L'? -0.05 : -0.05 };
+    }
+    function makeLeg(side){
+      const sx = side==='L' ? -0.13 : 0.13;
+      const thigh = boneDown(0.42, 0.075, 0.065, scheme.cloth);
+      thigh.pivot.position.set(sx, 0, 0);
+      hips.add(thigh.pivot);
+      const shin = boneDown(0.40, 0.06, 0.05, scheme.skin);
+      thigh.end.add(shin.pivot);
+      const foot = group(); shin.end.add(foot);
+      foot.add(Object.assign(boxMesh(0.10,0.06,0.20, scheme.armor), { position:new THREE.Vector3(0,-0.03,0.05) }));
+      return { hip:thigh.pivot, knee:shin.pivot, foot };
+    }
+
+    const armL = makeArm('L'), armR = makeArm('R');
+    const legL = makeLeg('L'), legR = makeLeg('R');
+    const shieldSlot = group(); shieldSlot.position.set(0,0.02,0.04); armL.hand.add(shieldSlot);
+
+    return {
+      root, hips, spineLower:spineLower.pivot, spineUpper:spineUpper.pivot, neck:neck.pivot, head,
+      armL, armR, legL, legR, shieldSlot,
+      weaponSlotR: armR.weaponSlot, weaponSlotL: armL.weaponSlot,
+      scheme, weaponKey:null, hasShield:false,
+    };
+  }
+  function resetHumanoidPose(rig){
+    rig.hips.rotation.set(0,0,0); rig.hips.position.set(0,0.92,0);
+    rig.spineLower.rotation.set(0,0,0);
+    rig.spineUpper.rotation.set(0,0,0);
+    rig.neck.rotation.set(0,0,0);
+    rig.head.rotation.set(0,0,0);
+    rig.armL.shoulder.rotation.set(0.05,0,0.06);
+    rig.armL.elbow.rotation.set(0.15,0,0);
+    rig.armR.shoulder.rotation.set(0.05,0,-0.06);
+    rig.armR.elbow.rotation.set(0.15,0,0);
+    rig.legL.hip.rotation.set(0,0,0.02);
+    rig.legL.knee.rotation.set(0,0,0);
+    rig.legR.hip.rotation.set(0,0,-0.02);
+    rig.legR.knee.rotation.set(0,0,0);
+    rig.root.position.set(0,0,0); rig.root.rotation.set(0,0,0);
+  }
+
+  // ======================================================================
+  // HORSE RIG
+  // ======================================================================
+  function createHorse(scheme){
+    scheme = Object.assign({ body:0x6b4a30, mane:0x241708, hoof:0x241708, tack:0x3a2a18 }, scheme||{});
+    const root = group();
+    const spine = group(); spine.position.set(0, 0.98, 0); root.add(spine);
+    spine.add(boxMesh(0.52,0.50,1.25, scheme.body));
+
+    const neck = boneUp(0.55, 0.15, 0.20, scheme.body);
+    neck.pivot.position.set(0, 0.14, 0.60);
+    neck.pivot.rotation.x = -0.95;
+    spine.add(neck.pivot);
+    const head = group(); neck.end.add(head);
+    head.add(Object.assign(boxMesh(0.19,0.22,0.40, scheme.body), { position:new THREE.Vector3(0,0.02,0.20) }));
+    neck.mesh && (function(){
+      const mane = boxMesh(0.045,0.5,0.09, scheme.mane); mane.position.set(0,0.24,-0.03); neck.pivot.add(mane);
+    })();
+
+    const tail = boneDown(0.5, 0.08, 0.045, scheme.mane);
+    tail.pivot.position.set(0, 0.10, -0.62);
+    tail.pivot.rotation.x = 0.55;
+    spine.add(tail.pivot);
+
+    function makeLeg(x,z){
+      const upper = boneDown(0.34, 0.095, 0.075, scheme.body);
+      upper.pivot.position.set(x, -0.25, z);
+      spine.add(upper.pivot);
+      const lower = boneDown(0.30, 0.06, 0.045, scheme.body);
+      upper.end.add(lower.pivot);
+      const hoof = group(); lower.end.add(hoof);
+      hoof.add(Object.assign(boxMesh(0.10,0.08,0.14, scheme.hoof), { position:new THREE.Vector3(0,-0.04,0) }));
+      return { hip:upper.pivot, knee:lower.pivot, hoof };
+    }
+    const legFL = makeLeg(-0.19, 0.44), legFR = makeLeg(0.19, 0.44);
+    const legBL = makeLeg(-0.19,-0.44), legBR = makeLeg(0.19,-0.44);
+
+    const saddle = group(); saddle.position.set(0, 0.28, -0.05); spine.add(saddle);
+    saddle.add(boxMesh(0.30,0.08,0.34, scheme.tack));
+
+    return { root, spine, neck:neck.pivot, head, tail:tail.pivot, legFL,legFR,legBL,legBR, saddle };
+  }
+  function resetHorsePose(h){
+    h.root.position.set(0,0.02,0); h.root.rotation.set(0,0,0);
+    h.spine.position.y = 0.98; h.spine.rotation.set(0,0,0);
+    h.neck.rotation.x = -0.95; h.neck.rotation.z = 0;
+    h.tail.rotation.set(0.55,0,0);
+    [h.legFL,h.legFR,h.legBL,h.legBR].forEach(l=>{ l.hip.rotation.set(0,0,0); l.knee.rotation.set(0,0,0); });
+  }
+
+  // ======================================================================
+  // WEAPONS & PROPS
+  // ======================================================================
+  const WEAPONS = {
+    sword:      { twoHanded:false, color:0xb9c2c9, hilt:0x3a2a18, cycle:0.95, arc:1.55, plane:'diag',      windup:.30, strike:.13, weight:.55 },
+    greatsword: { twoHanded:true,  color:0xaeb7bf, hilt:0x3a2a18, cycle:1.55, arc:2.05, plane:'wide',      windup:.42, strike:.16, weight:1.0 },
+    axe:        { twoHanded:false, color:0x9aa0a6, hilt:0x5a3f2a, cycle:1.05, arc:1.95, plane:'chop',      windup:.32, strike:.14, weight:.72 },
+    mace:       { twoHanded:false, color:0x8d8d8d, hilt:0x5a3f2a, cycle:1.15, arc:1.75, plane:'overhead',  windup:.34, strike:.15, weight:.82 },
+    spear:      { twoHanded:true,  color:0x7a5a35, hilt:0x7a5a35, cycle:0.85, arc:0.55, plane:'thrust',    windup:.30, strike:.10, weight:.48 },
+    polearm:    { twoHanded:true,  color:0x8a8f95, hilt:0x7a5a35, cycle:1.5,  arc:2.15, plane:'wide',      windup:.40, strike:.17, weight:.95 },
+    bow:        { twoHanded:true,  isRanged:true,  color:0x6b4a2c, cycle:1.9 },
+    crossbow:   { twoHanded:true,  isRanged:true,  mechanical:true, color:0x5a4028, cycle:2.3 },
+    javelin:    { twoHanded:false, isThrown:true,  color:0x7a5a35, cycle:1.6 },
+  };
+  function buildWeaponMesh(key){
+    const cfg = WEAPONS[key]; if(!cfg) return null;
+    const g = group();
+    switch(key){
+      case 'sword': {
+        const hilt = cylMesh(0.014,0.016,0.13, cfg.hilt,5); hilt.position.y=-0.02; g.add(hilt);
+        const guard = boxMesh(0.13,0.02,0.03, 0x8a6a34); guard.position.y=0.045; g.add(guard);
+        const blade = boxMesh(0.045,0.62,0.012, cfg.color); blade.position.y=0.37; g.add(blade);
+        break; }
+      case 'greatsword': {
+        const hilt = cylMesh(0.018,0.02,0.24, cfg.hilt,5); hilt.position.y=-0.06; g.add(hilt);
+        const guard = boxMesh(0.20,0.025,0.035, 0x8a6a34); guard.position.y=0.075; g.add(guard);
+        const blade = boxMesh(0.07,0.98,0.016, cfg.color); blade.position.y=0.58; g.add(blade);
+        break; }
+      case 'axe': {
+        const haft = cylMesh(0.017,0.02,0.62, cfg.hilt,5); haft.position.y=0.25; g.add(haft);
+        const head = boxMesh(0.24,0.18,0.03, cfg.color); head.position.set(0.08,0.52,0); g.add(head);
+        break; }
+      case 'mace': {
+        const haft = cylMesh(0.018,0.02,0.55, cfg.hilt,5); haft.position.y=0.2; g.add(haft);
+        const flanged = sphereMesh(0.10, cfg.color,6); flanged.position.y=0.5; g.add(flanged);
+        break; }
+      case 'spear': {
+        const shaft = cylMesh(0.018,0.02,1.35, cfg.hilt,5); shaft.position.y=0.55; g.add(shaft);
+        const tip = new THREE.Mesh(new THREE.ConeGeometry(0.035,0.22,5), mat(0xc7cdd2)); tip.position.y=1.33; g.add(tip);
+        break; }
+      case 'polearm': {
+        const shaft = cylMesh(0.02,0.022,1.45, cfg.hilt,5); shaft.position.y=0.6; g.add(shaft);
+        const blade = boxMesh(0.22,0.28,0.025, cfg.color); blade.position.set(0.07,1.28,0); blade.rotation.z=deg(18); g.add(blade);
+        const spike = new THREE.Mesh(new THREE.ConeGeometry(0.03,0.18,5), mat(0xc7cdd2)); spike.position.y=1.42; g.add(spike);
+        break; }
+      case 'bow': {
+        const arc = new THREE.Mesh(new THREE.TorusGeometry(0.46,0.018,5,12,PI*0.92), mat(cfg.color));
+        arc.rotation.z = PI/2 + (PI-0.92*PI)/2; g.add(arc);
+        const string = cylMesh(0.004,0.004,0.86, 0xe8d5b5,4); string.position.x=0.0; string.rotation.z=PI/2; string.position.set(0,0,0); g.add(string);
+        g.userData.string = string;
+        break; }
+      case 'crossbow': {
+        const stock = boxMesh(0.05,0.05,0.55, cfg.color); stock.rotation.x=PI/2; stock.position.z=0.15; g.add(stock);
+        const armL = boxMesh(0.28,0.03,0.03, 0x7a5a35); armL.position.set(-0.16,0,0.30); armL.rotation.y=deg(18); g.add(armL);
+        const armR = boxMesh(0.28,0.03,0.03, 0x7a5a35); armR.position.set(0.16,0,0.30); armR.rotation.y=deg(-18); g.add(armR);
+        g.userData.armL = armL; g.userData.armR = armR;
+        break; }
+      case 'javelin': {
+        const shaft = cylMesh(0.014,0.016,0.95, cfg.hilt,5); shaft.position.y=0.4; g.add(shaft);
+        const tip = new THREE.Mesh(new THREE.ConeGeometry(0.025,0.14,5), mat(0xc7cdd2)); tip.position.y=0.92; g.add(tip);
+        break; }
+    }
+    return g;
+  }
+  function clearGroup(g){ while(g.children.length) g.remove(g.children[0]); }
+  function setWeapon(rig, key){
+    clearGroup(rig.weaponSlotR);
+    rig.weaponKey = key;
+    if(key){ rig.weaponSlotR.add(buildWeaponMesh(key)); rig.weaponSlotR.rotation.set(0,0,0); }
+  }
+  function setShield(rig, on){
+    clearGroup(rig.shieldSlot);
+    rig.hasShield = !!on;
+    if(on){
+      const s = boxMesh(0.05,0.32,0.24, 0x6b5330);
+      const rim = new THREE.Mesh(new THREE.TorusGeometry(0.16,0.02,5,10), mat(0xc9a24b));
+      rim.rotation.y = PI/2;
+      s.add(rim);
+      rig.shieldSlot.add(s);
+    }
+  }
+
+  // ---- generic scene props ----
+  function createLadder(){
+    const g = group();
+    const railL = boxMesh(0.06,4.2,0.06, 0x6b4a2c); railL.position.set(-0.32, 2.1, 0); g.add(railL);
+    const railR = boxMesh(0.06,4.2,0.06, 0x6b4a2c); railR.position.set(0.32, 2.1, 0); g.add(railR);
+    for(let i=0;i<11;i++){
+      const rung = boxMesh(0.7,0.045,0.05, 0x7a5a35); rung.position.set(0, 0.25+i*0.38, 0); g.add(rung);
+    }
+    g.rotation.x = deg(-14);
+    g.position.z = -0.9;
+    return { group:g };
+  }
+  function createSiegeTower(){
+    const g = group();
+    const body = boxMesh(1.5,3.0,1.6, 0x5a3f22); body.position.y=1.5; g.add(body);
+    const ramp = boxMesh(1.4,0.08,1.0, 0x6b4a2c); ramp.position.set(0,3.0,1.1); ramp.rotation.x=deg(-8); g.add(ramp);
+    const wheels = [];
+    [[-0.7,-0.7],[0.7,-0.7],[-0.7,0.7],[0.7,0.7]].forEach(([x,z])=>{
+      const w = new THREE.Mesh(new THREE.CylinderGeometry(0.32,0.32,0.18,10), mat(0x2a1c10));
+      w.rotation.z = PI/2; w.position.set(x,0.32,z); g.add(w); wheels.push(w);
+    });
+    return { group:g, wheels, body };
+  }
+  function createBatteringRam(){
+    const g = group();
+    const legColor = 0x5a3f22;
+    [-0.9,0.9].forEach(x=>{
+      const legF = boxMesh(0.10,2.1,0.10, legColor); legF.position.set(x,1.05,0.55); legF.rotation.x=deg(14); g.add(legF);
+      const legB = boxMesh(0.10,2.1,0.10, legColor); legB.position.set(x,1.05,-0.55); legB.rotation.x=deg(-14); g.add(legB);
+    });
+    const crossbeam = boxMesh(1.9,0.10,0.10, legColor); crossbeam.position.set(0,2.05,0); g.add(crossbeam);
+    const ramPivot = group(); ramPivot.position.set(0,2.0,0); g.add(ramPivot);
+    const chainL = cylMesh(0.012,0.012,0.55,0x1a1208,4); chainL.position.set(-0.5,-0.28,0); ramPivot.add(chainL);
+    const chainR = cylMesh(0.012,0.012,0.55,0x1a1208,4); chainR.position.set(0.5,-0.28,0); ramPivot.add(chainR);
+    const logGroup = group(); logGroup.position.y=-0.55; ramPivot.add(logGroup);
+    const log = cylMesh(0.16,0.16,2.1,0x4a331c,8); log.rotation.z=PI/2; logGroup.add(log);
+    const capF = new THREE.Mesh(new THREE.ConeGeometry(0.17,0.3,8), mat(0x6b6b6b)); capF.rotation.z=-PI/2; capF.position.x=1.15; logGroup.add(capF);
+    return { group:g, ramPivot };
+  }
+  function createCatapult(){
+    const g = group();
+    const base = boxMesh(1.0,0.20,1.6, 0x5a3f22); base.position.y=0.42; g.add(base);
+    [-0.4,0.4].forEach(x=>{ const post = boxMesh(0.10,0.8,0.10,0x5a3f22); post.position.set(x,0.9,-0.1); g.add(post); });
+    const armPivot = group(); armPivot.position.set(0,1.25,-0.1); g.add(armPivot);
+    const arm = boxMesh(0.10,1.7,0.10, 0x6b4a2c); arm.position.y=0.75; armPivot.add(arm);
+    const bucket = boxMesh(0.22,0.14,0.22, 0x3a2a18); bucket.position.y=1.6; armPivot.add(bucket);
+    armPivot.rotation.x = deg(55);
+    return { group:g, armPivot, bucket };
+  }
+  function createTrebuchet(){
+    const g = group();
+    [-0.55,0.55].forEach(x=>{
+      const legF = boxMesh(0.12,2.6,0.12, 0x5a3f22); legF.position.set(x,1.3,0.35); legF.rotation.x=deg(10); g.add(legF);
+      const legB = boxMesh(0.12,2.6,0.12, 0x5a3f22); legB.position.set(x,1.3,-0.35); legB.rotation.x=deg(-10); g.add(legB);
+    });
+    const topBeam = boxMesh(1.3,0.12,0.12, 0x5a3f22); topBeam.position.y=2.55; g.add(topBeam);
+    const armPivot = group(); armPivot.position.set(0,2.5,0); g.add(armPivot);
+    const longArm = boxMesh(0.10,2.4,0.10, 0x6b4a2c); longArm.position.y=1.1; armPivot.add(longArm);
+    const shortArm = boxMesh(0.10,0.8,0.10, 0x6b4a2c); shortArm.position.y=-0.4; armPivot.add(shortArm);
+    const counterweight = boxMesh(0.5,0.5,0.5, 0x2a2a2a); counterweight.position.y=-0.75; armPivot.add(counterweight);
+    const slingEnd = group(); slingEnd.position.y=2.35; armPivot.add(slingEnd);
+    armPivot.rotation.x = deg(-35);
+    return { group:g, armPivot, counterweight, slingEnd };
+  }
+  function createBallista(){
+    const g = group();
+    const base = boxMesh(0.7,0.16,1.3, 0x5a3f22); base.position.y=0.55; g.add(base);
+    const post = cylMesh(0.10,0.14,0.5,0x5a3f22,8); post.position.y=0.85; g.add(post);
+    const stock = boxMesh(0.10,0.10,1.2, 0x6b4a2c); stock.position.set(0,1.15,0.1); g.add(stock);
+    const bowMount = group(); bowMount.position.set(0,1.15,-0.4); g.add(bowMount);
+    const armL = boxMesh(0.55,0.05,0.05, 0x7a5a35); armL.position.set(-0.28,0,0); armL.rotation.y=deg(24); bowMount.add(armL);
+    const armR = boxMesh(0.55,0.05,0.05, 0x7a5a35); armR.position.set(0.28,0,0); armR.rotation.y=deg(-24); bowMount.add(armR);
+    const bolt = cylMesh(0.02,0.02,0.9,0x3a2a18,5); bolt.rotation.x=PI/2; bolt.position.set(0,1.15,0.15); g.add(bolt);
+    const bowstring = boxMesh(0.02,0.02,1.0, 0xe8d5b5); bowstring.position.set(0,1.15,-0.35); bowMount.add(bowstring);
+    return { group:g, armL, armR, bolt, bowstring, bowMount };
+  }
+  function createWallSegment(){
+    const g = group();
+    const base = boxMesh(4.2,1.6,0.9, 0x746759); base.position.y=0.8; g.add(base);
+    const blocks = [];
+    for(let i=-2;i<=2;i++){
+      const m = boxMesh(0.55,0.4,0.5, 0x86786a); m.position.set(i*0.72, 1.8, 0); g.add(m); blocks.push({ mesh:m, home:m.position.clone(), seed:Math.random()*10 });
+    }
+    return { group:g, blocks };
+  }
+  function createGate(){
+    const g = group();
+    const frameColor = 0x746759;
+    const lintel = boxMesh(2.6,0.5,0.9, frameColor); lintel.position.y=2.9; g.add(lintel);
+    const postL = boxMesh(0.4,3.1,0.9, frameColor); postL.position.set(-1.3,1.55,0); g.add(postL);
+    const postR = boxMesh(0.4,3.1,0.9, frameColor); postR.position.set(1.3,1.55,0); g.add(postR);
+    const hingeL = group(); hingeL.position.set(-1.1,0,0); g.add(hingeL);
+    const doorL = boxMesh(1.1,2.7,0.14, 0x4a331c); doorL.position.set(0.55,1.5,0); hingeL.add(doorL);
+    const hingeR = group(); hingeR.position.set(1.1,0,0); g.add(hingeR);
+    const doorR = boxMesh(1.1,2.7,0.14, 0x4a331c); doorR.position.set(-0.55,1.5,0); hingeR.add(doorR);
+    return { group:g, hingeL, hingeR };
+  }
+  function createProjectile(kind){
+    let m;
+    if(kind==='stone') m = sphereMesh(0.14, 0x555555, 6);
+    else if(kind==='bolt'){ m = cylMesh(0.02,0.02,0.7,0x3a2a18,5); m.rotation.x=PI/2; }
+    else if(kind==='arrow'){ m = cylMesh(0.012,0.012,0.5,0x3a2a18,4); m.rotation.x=PI/2; }
+    else m = sphereMesh(0.12, 0x555555, 6);
+    m.visible = false;
+    scene.add(m);
+    return m;
+  }
+
+  // ======================================================================
+  // POSE / ANIMATION GENERATORS (procedural, in-place — no net drift)
+  // ======================================================================
+  function applyIdleSway(rig, t, amp){
+    amp = amp==null?1:amp;
+    const breathe = Math.sin(t*1.6)*0.02*amp;
+    rig.spineUpper.rotation.x = 0.02 + breathe;
+    rig.spineLower.rotation.x = breathe*0.5;
+    rig.head.rotation.y = Math.sin(t*0.5)*0.12*amp;
+    rig.head.rotation.x = Math.sin(t*0.37+1)*0.04*amp;
+    rig.hips.position.y = 0.92 + Math.sin(t*1.6)*0.006*amp;
+    rig.armL.shoulder.rotation.x = 0.06 + Math.sin(t*1.6+1)*0.02*amp;
+    rig.armR.shoulder.rotation.x = 0.06 + Math.sin(t*1.6+2)*0.02*amp;
+  }
+
+  // locomotion: in-place gait cycle. cfg: {freq, stride, kneeBend, armAmp, bob, lean, hipSway}
+  function locomotionPose(rig, t, cfg){
+    const ph = t * cfg.freq * TAU;
+    const s1 = Math.sin(ph), s2 = Math.sin(ph+PI);
+    rig.legL.hip.rotation.x = s1 * cfg.stride;
+    rig.legR.hip.rotation.x = s2 * cfg.stride;
+    rig.legL.knee.rotation.x = Math.max(0, -Math.sin(ph+PI*0.55)) * cfg.kneeBend;
+    rig.legR.knee.rotation.x = Math.max(0, -Math.sin(ph+PI*0.55+PI)) * cfg.kneeBend;
+    rig.armR.shoulder.rotation.x = s1 * -cfg.armAmp + 0.05;
+    rig.armL.shoulder.rotation.x = s2 * -cfg.armAmp + 0.05;
+    rig.armR.elbow.rotation.x = 0.25 + Math.max(0,s1)*cfg.armAmp*0.6;
+    rig.armL.elbow.rotation.x = 0.25 + Math.max(0,s2)*cfg.armAmp*0.6;
+    rig.hips.position.y = 0.92 + Math.abs(Math.sin(ph*2))*cfg.bob;
+    rig.hips.rotation.y = Math.sin(ph)*cfg.hipSway;
+    rig.spineUpper.rotation.x = cfg.lean + Math.sin(ph*2)*0.015;
+    rig.spineUpper.rotation.y = -Math.sin(ph)*cfg.hipSway*0.6;
+    rig.head.rotation.y = Math.sin(ph*0.5)*0.06;
+  }
+  const GAITS = {
+    idle:   { freq:0,    stride:0,    kneeBend:0,    armAmp:0,    bob:0,     hipSway:0,    lean:0.02 },
+    walk:   { freq:0.85, stride:0.42, kneeBend:0.75, armAmp:0.32, bob:0.018, hipSway:0.05, lean:0.03 },
+    march:  { freq:0.95, stride:0.46, kneeBend:0.8,  armAmp:0.4,  bob:0.02,  hipSway:0.03, lean:0.0  },
+    run:    { freq:1.55, stride:0.75, kneeBend:1.15, armAmp:0.62, bob:0.05,  hipSway:0.08, lean:0.16 },
+    sprint: { freq:2.05, stride:0.95, kneeBend:1.35, armAmp:0.8,  bob:0.07,  hipSway:0.10, lean:0.30 },
+    flee:   { freq:1.95, stride:0.9,  kneeBend:1.3,  armAmp:0.75, bob:0.065, hipSway:0.09, lean:0.26 },
+    carry:  { freq:0.85, stride:0.3,  kneeBend:0.6,  armAmp:0.05, bob:0.015, hipSway:0.02, lean:0.05 },
+  };
+
+  function crouchPose(rig, t){
+    rig.hips.position.y = 0.66 + Math.sin(t*1.4)*0.008;
+    rig.hips.rotation.x = 0.18;
+    rig.spineLower.rotation.x = -0.1;
+    rig.spineUpper.rotation.x = 0.28 + Math.sin(t*1.4)*0.01;
+    rig.legL.hip.rotation.x = -0.55; rig.legR.hip.rotation.x = -0.55;
+    rig.legL.knee.rotation.x = 1.15; rig.legR.knee.rotation.x = 1.15;
+    rig.armL.shoulder.rotation.x = 0.3; rig.armR.shoulder.rotation.x = 0.3;
+    rig.armL.elbow.rotation.x = 0.9; rig.armR.elbow.rotation.x = 0.9;
+    rig.head.rotation.x = 0.1;
+  }
+  function turnPose(rig, t, cfg){
+    cfg = cfg || { freq:0.35, amp:0.9 };
+    const ph = t*cfg.freq*TAU;
+    const turnAngle = Math.sin(ph)*cfg.amp;
+    rig.root.rotation.y = turnAngle;
+    const stepPhase = Math.sin(ph*2);
+    rig.legL.hip.rotation.x = stepPhase*0.22;
+    rig.legR.hip.rotation.x = -stepPhase*0.22;
+    rig.legL.knee.rotation.x = Math.max(0,stepPhase)*0.3;
+    rig.legR.knee.rotation.x = Math.max(0,-stepPhase)*0.3;
+    rig.spineUpper.rotation.y = -turnAngle*0.3;
+    rig.hips.position.y = 0.92 + Math.abs(Math.sin(ph*2))*0.012;
+    rig.head.rotation.y = turnAngle*0.15;
+  }
+  function dodgePose(rig, t){
+    const period = 1.3;
+    const u = (t%period)/period;
+    const e = envelope(u, 0.22, 0.34);
+    const dir = 1;
+    rig.hips.position.x = e*0.55*dir;
+    rig.hips.position.y = 0.92 - e*0.12;
+    rig.root.rotation.z = -e*0.18*dir;
+    rig.spineUpper.rotation.z = e*0.14*dir;
+    rig.legL.hip.rotation.x = -e*0.4;
+    rig.legR.hip.rotation.x = e*0.5*dir;
+    rig.legR.knee.rotation.x = e*0.7;
+    rig.armL.shoulder.rotation.z = 0.06 + e*0.4;
+    rig.armR.shoulder.rotation.z = -0.06 - e*0.3;
+    rig.head.rotation.z = -e*0.12*dir;
+  }
+  function climbPose(rig, t, cfg){
+    cfg = cfg || { freq:0.55, reach:0.9 };
+    const ph = t*cfg.freq*TAU;
+    const s1 = Math.sin(ph), s2 = Math.sin(ph+PI);
+    rig.armL.shoulder.rotation.x = -1.0 - s1*cfg.reach*0.5;
+    rig.armR.shoulder.rotation.x = -1.0 - s2*cfg.reach*0.5;
+    rig.armL.elbow.rotation.x = 0.3 + Math.max(0,-s1)*1.0;
+    rig.armR.elbow.rotation.x = 0.3 + Math.max(0,-s2)*1.0;
+    rig.legL.hip.rotation.x = -0.4 - s2*0.5;
+    rig.legR.hip.rotation.x = -0.4 - s1*0.5;
+    rig.legL.knee.rotation.x = 0.9 + Math.max(0,s2)*0.6;
+    rig.legR.knee.rotation.x = 0.9 + Math.max(0,s1)*0.6;
+    rig.spineUpper.rotation.x = -0.3;
+    rig.hips.position.y = 0.86 + Math.sin(ph*2)*0.02;
+    rig.hips.position.z = 0.05;
+  }
+
+  // melee weapon swing (generic, config-driven via WEAPONS table)
+  function meleeSwingPose(rig, t, wcfg){
+    const cycle = wcfg.cycle;
+    const u = (t % cycle) / cycle;
+    const e = envelope(u, wcfg.windup, wcfg.windup + wcfg.strike);
+    const settle = 1 - smooth01((u-(wcfg.windup+wcfg.strike))/(1-(wcfg.windup+wcfg.strike)));
+    let shx=0, shz=0, shy=0, elx=0.2, spy=0, spx=0, hipx=0;
+    const strikeK = u < wcfg.windup ? -1 : 1; // windup pulls back, strike pushes through
+    switch(wcfg.plane){
+      case 'diag':
+        shx = 0.3 - e*1.5; shz = -0.4 + e*1.1; shy = 0.3 - e*0.9;
+        elx = 0.3 + Math.max(0,e-0.5)*0.8;
+        spy = -0.15 + e*0.4;
+        break;
+      case 'wide':
+        shx = -0.2 - e*0.4; shz = -1.0 + e*1.9; shy = 0.5 - e*1.1;
+        elx = 0.35;
+        spy = -0.3 + e*0.7; spx = 0.05 + e*0.15;
+        hipx = e*0.1;
+        break;
+      case 'chop':
+        shx = -1.3 + e*1.9; shz = 0.05; shy = 0;
+        elx = 0.15 + Math.max(0,0.6-e)*0.6;
+        spx = -0.1 + e*0.3;
+        break;
+      case 'overhead':
+        shx = -1.6 + e*2.1; shz = 0.05;
+        elx = 0.1 + Math.max(0,0.5-e)*0.9;
+        spx = -0.15 + e*0.35;
+        break;
+      case 'thrust':
+        shx = -0.3 + e*0.15; shz = -0.05;
+        elx = 0.9 - e*0.85;
+        spx = -0.05 + e*0.12;
+        rig.hips.position.z = e*0.10;
+        break;
+    }
+    rig.armR.shoulder.rotation.set(shx, shy, shz);
+    rig.armR.elbow.rotation.x = elx;
+    rig.spineUpper.rotation.x = spx;
+    rig.spineUpper.rotation.y = spy;
+    rig.hips.rotation.x = hipx*0.4;
+    if(wcfg.plane!=='thrust') rig.hips.position.z = 0;
+    if(wcfg.twoHanded){
+      rig.armL.shoulder.rotation.set(shx*0.85, -shy*0.3, -shz*0.6 - 0.2);
+      rig.armL.elbow.rotation.x = elx*0.9 + 0.15;
+    } else {
+      rig.armL.shoulder.rotation.set(0.15 + e*0.1, 0, 0.25);
+      rig.armL.elbow.rotation.x = 0.5;
+    }
+    rig.legR.hip.rotation.x = -0.05 - e*0.12;
+    rig.legL.hip.rotation.x = 0.05 + e*0.08;
+    rig.hips.position.y = 0.92 - Math.max(0,e-0.7)*0.04;
+    rig.head.rotation.x = Math.max(0,e-0.6)*0.1;
+  }
+
+  // ranged: bow/crossbow draw-aim-release-reset; javelin windup-throw-recover
+  function rangedPose(rig, t, key){
+    const wcfg = WEAPONS[key];
+    const u = (t % wcfg.cycle) / wcfg.cycle;
+    if(key==='bow'){
+      const draw = envelope(u, 0.35, 0.68); // 0 nocked -> 1 full draw, release after 0.68
+      rig.armL.shoulder.rotation.set(-1.35, 0.15, -0.05);
+      rig.armL.elbow.rotation.x = 0.08;
+      rig.armR.shoulder.rotation.set(-1.35 + draw*0.05, 0.1, -0.55 + draw*0.5);
+      rig.armR.elbow.rotation.x = 0.15 + draw*1.25;
+      rig.spineUpper.rotation.y = -0.15 - draw*0.12;
+      rig.spineUpper.rotation.x = 0.03;
+      rig.hips.rotation.y = -0.1;
+      const bowMesh = rig.weaponSlotL.children[0];
+      if(bowMesh && bowMesh.userData.string) bowMesh.userData.string.position.z = draw*0.16;
+    } else if(key==='crossbow'){
+      const phase = u<0.55 ? envelope(u,0.22,0.5) : 0; // load/raise
+      const fire = u>=0.55 && u<0.62 ? 1 : 0;
+      rig.armL.shoulder.rotation.set(-1.2, 0.1, -0.1);
+      rig.armL.elbow.rotation.x = 0.2;
+      rig.armR.shoulder.rotation.set(-1.1 - phase*0.15, 0.05, -0.25);
+      rig.armR.elbow.rotation.x = 0.4 + phase*0.5 - fire*0.3;
+      rig.spineUpper.rotation.x = 0.05 + phase*0.05;
+      rig.hips.rotation.y = -0.08;
+    } else if(key==='javelin'){
+      const e = envelope(u, 0.32, 0.42);
+      rig.armR.shoulder.rotation.set(-1.4 + e*2.1, -0.3 + e*0.2, -0.5 + e*0.9);
+      rig.armR.elbow.rotation.x = 0.3 - Math.max(0,e-0.6)*0.25;
+      rig.spineUpper.rotation.y = -0.35 + e*0.55;
+      rig.spineUpper.rotation.x = 0.05 + Math.max(0,e-0.7)*0.15;
+      rig.legR.hip.rotation.x = -0.1 + e*0.15;
+      rig.hips.position.z = e*0.08;
+      rig.armL.shoulder.rotation.set(0.2, 0, 0.5 - e*0.3);
+    }
+    rig.hips.position.y = 0.92 + Math.sin(t*1.2)*0.005;
+  }
+
+  function blockPose(rig, t){
+    rig.armR.shoulder.rotation.set(-0.7, -0.1, -0.15);
+    rig.armR.elbow.rotation.x = 1.0;
+    rig.armL.shoulder.rotation.set(-0.55, 0.15, 0.35 + Math.sin(t*7)*0.01);
+    rig.armL.elbow.rotation.x = 0.75;
+    rig.spineUpper.rotation.x = 0.08 + Math.sin(t*3)*0.008;
+    rig.hips.position.y = 0.90;
+    rig.legL.hip.rotation.x = 0.1; rig.legR.hip.rotation.x = -0.05;
+    rig.legL.knee.rotation.x = 0.2; rig.legR.knee.rotation.x = 0.3;
+  }
+  function parryPose(rig, t){
+    const period = 1.0;
+    const u = (t%period)/period;
+    const e = envelope(u, 0.18, 0.3);
+    rig.armR.shoulder.rotation.set(-0.5 - e*0.5, -0.1 + e*0.5, -0.2 - e*0.5);
+    rig.armR.elbow.rotation.x = 0.7 - e*0.2;
+    rig.spineUpper.rotation.y = -e*0.25;
+    rig.hips.rotation.y = -e*0.1;
+    rig.armL.shoulder.rotation.set(0.2,0,0.3);
+    rig.armL.elbow.rotation.x = 0.6;
+  }
+  function staggerPose(rig, t, big){
+    const period = big? 1.6 : 1.0;
+    const u = (t%period)/period;
+    const e = envelope(u, 0.12, 0.2)*(big?1:0.55);
+    rig.root.position.z = -e*(big?0.35:0.12);
+    rig.spineUpper.rotation.x = -e*(big?0.6:0.3);
+    rig.head.rotation.x = -e*0.4; rig.head.rotation.z = Math.sin(t*20)*0.03*e;
+    rig.armL.shoulder.rotation.x = -e*0.6; rig.armR.shoulder.rotation.x = -e*0.6;
+    rig.hips.rotation.x = -e*0.15;
+    rig.hips.position.y = 0.92 - e*0.05;
+    rig.legL.hip.rotation.x = -e*0.2; rig.legR.hip.rotation.x = e*0.15;
+  }
+  function knockdownPose(rig, t){
+    const period = 3.4;
+    const u = (t%period)/period;
+    const down = envelope(u, 0.14, 0.62); // 0 standing -> 1 fully down, held, then rises
+    const k = smooth01(down);
+    rig.hips.position.y = lerp(0.92, 0.22, k);
+    rig.hips.position.z = lerp(0, -0.3, k);
+    rig.hips.rotation.x = lerp(0, 1.35, k);
+    rig.spineLower.rotation.x = lerp(0, -0.3, k);
+    rig.spineUpper.rotation.x = lerp(0, -0.2, k);
+    rig.legL.hip.rotation.x = lerp(0, -0.5, k); rig.legR.hip.rotation.x = lerp(0,-0.3,k);
+    rig.legL.knee.rotation.x = lerp(0, 0.9, k); rig.legR.knee.rotation.x = lerp(0,0.6,k);
+    rig.armL.shoulder.rotation.x = lerp(0.06,-0.7,k); rig.armR.shoulder.rotation.x = lerp(0.06,-0.5,k);
+    rig.root.rotation.x = lerp(0, -0.15, k) + (u>0.62&&u<0.72? Math.sin((u-0.62)*60)*0.02*(0.72-u)*10 : 0);
+    rig.head.rotation.x = lerp(0,0.3,k);
+  }
+  function deathPose(rig, t){
+    const dur = 1.1;
+    const k = smooth01(Math.min(t/dur,1));
+    rig.hips.position.y = lerp(0.92, 0.16, k);
+    rig.hips.position.z = lerp(0,-0.35,k);
+    rig.hips.rotation.x = lerp(0,1.5,k);
+    rig.hips.rotation.z = lerp(0,0.25,k);
+    rig.spineLower.rotation.x = lerp(0,-0.35,k);
+    rig.spineUpper.rotation.x = lerp(0,-0.15,k);
+    rig.legL.hip.rotation.x = lerp(0,-0.6,k); rig.legR.hip.rotation.x = lerp(0,-0.35,k);
+    rig.legL.knee.rotation.x = lerp(0,0.9,k); rig.legR.knee.rotation.x = lerp(0,0.45,k);
+    rig.armL.shoulder.rotation.set(lerp(0.06,-0.9,k),0,lerp(0.06,0.5,k));
+    rig.armR.shoulder.rotation.set(lerp(0.06,-0.4,k),0,lerp(-0.06,-0.7,k));
+    rig.head.rotation.x = lerp(0,0.45,k); rig.head.rotation.z = lerp(0,0.3,k);
+    if(k>=1) rig.spineUpper.rotation.y = Math.sin(t*0.4)*0.005; // near-imperceptible breathing stillness, avoids a dead-frozen visual bug read
+  }
+  function surrenderPose(rig, t){
+    rig.hips.position.y = 0.55 + Math.sin(t*1.1)*0.005;
+    rig.hips.rotation.x = 0.05;
+    rig.legL.hip.rotation.x = -0.9; rig.legR.hip.rotation.x = -1.55;
+    rig.legL.knee.rotation.x = 1.7; rig.legR.knee.rotation.x = 1.75;
+    rig.spineUpper.rotation.x = 0.05;
+    rig.armL.shoulder.rotation.set(-2.5, -0.1, 0.15 + Math.sin(t*3)*0.02);
+    rig.armR.shoulder.rotation.set(-2.5, 0.1, -0.15 - Math.sin(t*3+1)*0.02);
+    rig.armL.elbow.rotation.x = 0.15; rig.armR.elbow.rotation.x = 0.15;
+    rig.head.rotation.x = 0.1;
+  }
+  function retreatPose(rig, t){
+    rig.root.rotation.y = PI;
+    locomotionPose(rig, t, GAITS.sprint);
+    rig.head.rotation.y = -Math.sin(t*0.9)*0.5*Math.max(0, Math.sin(t*0.45));
+  }
+
+  // ---- mounted / horse gait ----
+  const HORSE_GAITS = {
+    idle:   { freq:0,    reach:0,    lift:0,    bob:0.01 },
+    walk:   { freq:0.75, reach:0.45, lift:0.35, bob:0.02 },
+    trot:   { freq:1.5,  reach:0.65, lift:0.55, bob:0.035 },
+    gallop: { freq:2.3,  reach:0.95, lift:0.85, bob:0.06 },
+  };
+  function horseGaitPose(h, t, cfg){
+    if(cfg.freq===0){
+      const idlePh = t*1.0;
+      h.legFL.hip.rotation.x = Math.sin(idlePh)*0.03;
+      h.legBR.hip.rotation.x = Math.sin(idlePh+1)*0.03;
+      h.spine.position.y = 0.98 + Math.sin(idlePh*1.3)*0.006;
+      h.head.rotation.x = Math.sin(idlePh*0.6)*0.05;
+      h.tail.rotation.z = Math.sin(idlePh*0.8)*0.15;
+      return;
+    }
+    const ph = t*cfg.freq*TAU;
+    // diagonal pairs: FL+BR together, FR+BL together (trot/gallop-ish simplification)
+    const a = Math.sin(ph), b = Math.sin(ph+PI);
+    h.legFL.hip.rotation.x = a*cfg.reach; h.legBR.hip.rotation.x = -a*cfg.reach*0.9;
+    h.legFR.hip.rotation.x = b*cfg.reach; h.legBL.hip.rotation.x = -b*cfg.reach*0.9;
+    h.legFL.knee.rotation.x = Math.max(0,-a)*cfg.lift; h.legFR.knee.rotation.x = Math.max(0,-b)*cfg.lift;
+    h.legBR.knee.rotation.x = Math.max(0,a)*cfg.lift*0.8; h.legBL.knee.rotation.x = Math.max(0,b)*cfg.lift*0.8;
+    h.spine.position.y = 0.98 + Math.abs(Math.sin(ph*2))*cfg.bob;
+    h.spine.rotation.x = Math.sin(ph*2)*cfg.bob*0.4;
+    h.neck.rotation.x = -0.95 + Math.sin(ph*2)*0.05;
+    h.head.rotation.x = Math.sin(ph*2+0.3)*0.06;
+    h.tail.rotation.x = 0.55 + Math.sin(ph*2)*0.1;
+  }
+  function riderSeatPose(rider, t, gaitCfg){
+    const ph = t*gaitCfg.freq*TAU;
+    const bob = gaitCfg.freq===0 ? Math.sin(t*1.2)*0.01 : Math.abs(Math.sin(ph*2))*gaitCfg.bob*0.7;
+    rider.hips.position.y = 0.30 + bob;
+    rider.hips.position.z = -0.05;
+    rider.spineUpper.rotation.x = 0.18 + (gaitCfg.freq? Math.sin(ph*2)*0.03 : Math.sin(t*1.2)*0.01);
+    rider.legL.hip.rotation.set(-1.3, 0, -0.35);
+    rider.legR.hip.rotation.set(-1.3, 0, 0.35);
+    rider.legL.knee.rotation.x = 1.5; rider.legR.knee.rotation.x = 1.5;
+    rider.head.rotation.y = Math.sin(t*0.4)*0.1;
+  }
+  // rider.root is a child of the horse's saddle bone, so all positions here are
+  // saddle-local: k=0 is standing beside the horse at ground level, k=1 is seated.
+  function mountTransitionPose(rider, horse, t, cfg){
+    const u = tri01(t/cfg.cycle); // 0 (dismounted) -> 1 (mounted) -> 0 (dismounted), continuous loop
+    const k = smooth01(u);
+    rider.root.position.set(lerp(0.75,0,k), lerp(-1.2,0,k), lerp(0.12,-0.05,k));
+    rider.root.rotation.y = lerp(0.4,0,k);
+    rider.hips.position.set(0, lerp(0.92,0.30,k), 0);
+    rider.hips.rotation.set(0,0,0);
+    const swingT = smooth01(clamp((u-0.12)/0.5,0,1)); // swinging leg passes over the horse's back mid-transition
+    rider.legR.hip.rotation.x = lerp(0, -1.7, swingT);
+    rider.legR.knee.rotation.x = lerp(0, 1.7, swingT);
+    rider.legL.hip.rotation.x = lerp(0, -1.3, k);
+    rider.legL.knee.rotation.x = lerp(0, 1.5, k);
+    rider.armL.shoulder.rotation.x = lerp(0.06, -0.6, k*0.6);
+    rider.armR.shoulder.rotation.x = lerp(0.06, -0.3, k*0.5);
+    rider.spineUpper.rotation.x = lerp(0.02, 0.18, k);
+    horseGaitPose(horse, t, HORSE_GAITS.idle);
+  }
+
+  // ---- siege engine mechanics ----
+  function pushTowerPose(rig, tower, t){
+    locomotionPose(rig, t, { freq:0.7, stride:0.25, kneeBend:0.5, armAmp:0.05, bob:0.012, hipSway:0.02, lean:0.35 });
+    rig.armL.shoulder.rotation.set(-1.55,0.1,0.2); rig.armL.elbow.rotation.x=0.3;
+    rig.armR.shoulder.rotation.set(-1.55,-0.1,-0.2); rig.armR.elbow.rotation.x=0.3;
+    rig.spineUpper.rotation.x = 0.45;
+    const roll = t*0.6;
+    tower.wheels.forEach(w=> w.rotation.x = roll);
+    tower.group.position.z = Math.sin(t*0.35)*0.15; // gentle in-place rock, no net drift
+  }
+  function repairPose(rig, t){
+    const ph = t*2.4;
+    rig.hips.position.y = 0.62; rig.hips.rotation.x = 0.3;
+    rig.legL.hip.rotation.x = -0.5; rig.legR.hip.rotation.x = -0.9;
+    rig.legL.knee.rotation.x = 1.0; rig.legR.knee.rotation.x = 1.6;
+    rig.spineUpper.rotation.x = 0.5;
+    rig.armR.shoulder.rotation.set(-0.9 - Math.max(0,Math.sin(ph))*0.7, 0, -0.2);
+    rig.armR.elbow.rotation.x = 0.6 + Math.max(0,-Math.sin(ph))*0.6;
+    rig.armL.shoulder.rotation.set(-0.7, 0, 0.3);
+    rig.armL.elbow.rotation.x = 0.9;
+    rig.head.rotation.x = 0.35;
+  }
+  function ramOperatePose(rigs, ram, t, cfg){
+    const ph = t*cfg.freq*TAU;
+    const swing = Math.sin(ph);
+    ram.ramPivot.rotation.x = -0.25 + swing*0.35;
+    const impact = Math.max(0, Math.sin(ph - 0.35));
+    rigs.forEach((rig,i)=>{
+      const side = i%2===0? -1:1;
+      rig.armR.shoulder.rotation.set(-0.6 - swing*0.35, 0, -0.1*side);
+      rig.armL.shoulder.rotation.set(-0.6 - swing*0.35, 0, 0.1*side);
+      rig.armR.elbow.rotation.x = 0.7; rig.armL.elbow.rotation.x = 0.7;
+      rig.spineUpper.rotation.x = 0.2 - swing*0.22;
+      rig.legL.hip.rotation.x = swing*0.15; rig.legR.hip.rotation.x = -swing*0.15;
+      rig.hips.position.z = swing*0.06;
+      rig.hips.position.y = 0.92 - Math.max(0,impact)*0.02;
+    });
+  }
+  function engineFirePose(engine, kind, operatorRig, t, cfg, projectile){
+    const u = (t % cfg.cycle) / cfg.cycle;
+    if(kind==='catapult'){
+      const load = envelope(u, 0.1, 0.55); // pull arm down & load
+      const rest = -0.9 + load*0.35; // low (loaded) toward horizontal-ish
+      const fireStart = 0.55, fireEnd = 0.62;
+      let armAngle;
+      if(u<fireStart) armAngle = 0.96 - load*1.86; // from up(~55deg) down to loaded low position
+      else if(u<fireEnd) armAngle = lerp(-0.9, 1.4, smooth01((u-fireStart)/(fireEnd-fireStart)));
+      else armAngle = lerp(1.4, 0.96, smooth01((u-fireEnd)/(1-fireEnd)));
+      engine.armPivot.rotation.x = armAngle;
+      if(operatorRig){
+        operatorRig.hips.position.y = 0.7; operatorRig.hips.rotation.x = 0.25;
+        operatorRig.legL.hip.rotation.x=-0.6; operatorRig.legR.hip.rotation.x=-0.9;
+        operatorRig.legL.knee.rotation.x=1.1; operatorRig.legR.knee.rotation.x=1.6;
+        operatorRig.armR.shoulder.rotation.set(-0.7 - load*0.3,0,-0.15);
+        operatorRig.armL.shoulder.rotation.set(-0.7 - load*0.3,0,0.15);
+        operatorRig.spineUpper.rotation.x = 0.35;
+      }
+      if(projectile){
+        if(u>=fireStart && u<0.95){
+          const ft = (u-fireStart)/(0.95-fireStart);
+          projectile.visible = true;
+          const start = new THREE.Vector3(0,1.9,-0.1), endP = new THREE.Vector3(0,0.3,7.2);
+          projectile.position.set(lerp(start.x,endP.x,ft), start.y + Math.sin(ft*PI)*2.6 - ft*1.0, lerp(start.z,endP.z,ft));
+        } else projectile.visible = false;
+      }
+    } else if(kind==='trebuchet'){
+      const wind = envelope(u,0.1,0.55);
+      const fireStart=0.55, fireEnd=0.68;
+      let armAngle;
+      if(u<fireStart) armAngle = -0.6 + wind*(-1.5); // winding down (counterweight raised = arm long-end down)
+      else if(u<fireEnd) armAngle = lerp(-2.1, 1.3, smooth01((u-fireStart)/(fireEnd-fireStart)));
+      else armAngle = lerp(1.3, -0.6, smooth01((u-fireEnd)/(1-fireEnd)));
+      engine.armPivot.rotation.x = armAngle;
+      if(operatorRig){
+        operatorRig.hips.position.y = 0.65; operatorRig.hips.rotation.x = 0.2;
+        operatorRig.armR.shoulder.rotation.set(-1.1 + wind*0.4,0,-0.1);
+        operatorRig.armL.shoulder.rotation.set(-1.1 + wind*0.4,0,0.1);
+        operatorRig.legL.hip.rotation.x=-0.5; operatorRig.legR.hip.rotation.x=-0.5;
+        operatorRig.legL.knee.rotation.x=0.9; operatorRig.legR.knee.rotation.x=0.9;
+      }
+      if(projectile){
+        if(u>=fireStart+0.03 && u<0.98){
+          const ft=(u-(fireStart+0.03))/(0.98-(fireStart+0.03));
+          projectile.visible=true;
+          const start=new THREE.Vector3(0,3.4,0.2), endP=new THREE.Vector3(0,0.2,9.5);
+          projectile.position.set(lerp(start.x,endP.x,ft), start.y+Math.sin(ft*PI)*3.4-ft*1.4, lerp(start.z,endP.z,ft));
+        } else projectile.visible=false;
+      }
+    } else if(kind==='ballista'){
+      const load = envelope(u,0.12,0.6);
+      const fireStart=0.6, fireEnd=0.64;
+      const bendBase = -0.05;
+      const bend = u<fireStart? load*0.35 : (u<fireEnd? lerp(0.35,0,smooth01((u-fireStart)/(fireEnd-fireStart))) : 0);
+      engine.armL.rotation.y = deg(24) - bend*0.9;
+      engine.armR.rotation.y = deg(-24) + bend*0.9;
+      engine.bowstring.position.z = -0.35 + bend*0.32;
+      const boltDrawn = u<fireStart ? load*0.25 : 0;
+      engine.bolt.position.z = 0.15 - boltDrawn;
+      engine.bolt.visible = u < fireStart+0.02;
+      if(operatorRig){
+        operatorRig.hips.position.y=0.85; operatorRig.hips.rotation.x=0.08;
+        operatorRig.armR.shoulder.rotation.set(-0.5 - load*0.6,0,-0.2);
+        operatorRig.armR.elbow.rotation.x = 0.3 + load*0.5;
+        operatorRig.armL.shoulder.rotation.set(-0.4,0.1,0.2);
+      }
+      if(projectile){
+        if(u>=fireStart && u<0.9){
+          const ft=(u-fireStart)/(0.9-fireStart);
+          projectile.visible=true;
+          projectile.position.set(0, 1.15, lerp(0.15,10,easeInCubic(ft)));
+          projectile.rotation.x = PI/2;
+        } else projectile.visible=false;
+      }
+    }
+  }
+  function carryAmmoPose(rig, t){
+    locomotionPose(rig, t, GAITS.carry);
+    rig.armL.shoulder.rotation.set(-1.15, 0.25, 0.3);
+    rig.armR.shoulder.rotation.set(-1.15, -0.25, -0.3);
+    rig.armL.elbow.rotation.x = 1.5; rig.armR.elbow.rotation.x = 1.5;
+    rig.spineUpper.rotation.x = 0.15;
+  }
+  function destroyEnginePose(parts, t, cfg){
+    const u = tri01(t/cfg.cycle); // assemble(0) -> destroyed(1) -> assemble(0)
+    const k = easeInOutSine ? smooth01(u) : u;
+    parts.forEach((p,i)=>{
+      const seed = p.seed!=null? p.seed : i;
+      const dir = new THREE.Vector3(Math.sin(seed*12.9), 0.4+Math.sin(seed*3.7)*0.3, Math.cos(seed*7.3));
+      p.mesh.position.set(
+        p.home.x + dir.x*1.6*k,
+        p.home.y + dir.y*1.4*k - k*k*0.6,
+        p.home.z + dir.z*1.6*k
+      );
+      p.mesh.rotation.set(seed*k*3.0, seed*k*2.2, seed*k*2.7);
+    });
+  }
+  function wallShakePose(gate, t, cfg){
+    const ph = t*cfg.freq*TAU;
+    const impact = Math.max(0, Math.sin(ph-0.3));
+    const openAmt = Math.min(0.5, t*0.01) + impact*0.12;
+    gate.hingeL.rotation.y = -openAmt;
+    gate.hingeR.rotation.y = openAmt;
+  }
+  function fallingPose(rig, t, cfg){
+    const u = tri01(t/cfg.cycle); // fall(0->1) then rise back(1->0)
+    const k = smooth01(u);
+    rig.root.position.y = lerp(2.6, 0, easeInCubic(k));
+    rig.root.rotation.x = lerp(-0.2, 1.7, k);
+    rig.root.rotation.z = Math.sin(k*8)*0.15*(1-k);
+    rig.hips.rotation.x = lerp(0,0.6,k);
+    rig.legL.hip.rotation.x = lerp(0,-0.4,k); rig.legR.hip.rotation.x = lerp(0,0.4,k);
+    rig.armL.shoulder.rotation.x = lerp(0.06,-1.2,k); rig.armR.shoulder.rotation.x = lerp(0.06,-0.9,k);
+    rig.head.rotation.x = lerp(0,0.3,k);
+  }
+
+  // ---- NPC group behaviors ----
+  function formationPose(rig, t, phase){
+    applyIdleSway(rig, t*0.9+phase, 0.8);
+  }
+  function marchingPose(rig, t){
+    locomotionPose(rig, t, GAITS.march);
+  }
+  function guardingPose(rig, t, phase){
+    applyIdleSway(rig, t*0.7+phase, 0.6);
+    const look = Math.sin(t*0.25+phase);
+    rig.head.rotation.y = look*0.5;
+    rig.spineUpper.rotation.y = look*0.12;
+  }
+  function cheeringPose(rig, t, phase){
+    const ph = t*3.2+phase;
+    const s = Math.max(0, Math.sin(ph));
+    rig.armL.shoulder.rotation.set(-2.6 - s*0.3, -0.2, 0.15);
+    rig.armR.shoulder.rotation.set(-2.6 - s*0.3, 0.2, -0.15);
+    rig.armL.elbow.rotation.x = 0.1; rig.armR.elbow.rotation.x = 0.1;
+    rig.hips.position.y = 0.92 + s*0.05;
+    rig.legL.knee.rotation.x = s*0.15; rig.legR.knee.rotation.x = s*0.15;
+    rig.head.rotation.x = -0.1 - s*0.05;
+  }
+
+  // ======================================================================
+  // BUILD SCENE ACTORS
+  // ======================================================================
+  const hero = createHumanoid({ cloth:0x5a3f2a, armor:0x7d8288 });
+  hero.root.position.y = 0.02;
+  scene.add(hero.root);
+
+  const rider = createHumanoid({ cloth:0x3a2a4a, armor:0x8a7f6a });
+  const heroHorse = createHorse({});
+  heroHorse.root.position.y = 0.02;
+  scene.add(heroHorse.root);
+  heroHorse.saddle.add(rider.root);
+  rider.root.position.set(0,0,0);
+
+  const npcCount = 6;
+  const npcRigs = [];
+  const npcGroup = group(); scene.add(npcGroup);
+  for(let i=0;i<npcCount;i++){
+    const r = createHumanoid({ cloth: i%2? 0x3a2a52 : 0x5a3f2a, armor:0x6d7278 });
+    const col = i%3, rowI = Math.floor(i/3);
+    r.root.position.set((col-1)*0.9, 0.02, rowI*0.9 - 0.45);
+    npcGroup.add(r.root);
+    npcRigs.push(r);
+  }
+
+  const ladder = createLadder(); ladder.group.visible=false; scene.add(ladder.group);
+  const tower = createSiegeTower(); tower.group.visible=false; scene.add(tower.group);
+  const ram = createBatteringRam(); ram.group.visible=false; scene.add(ram.group);
+  const ramCrew = [createHumanoid({}), createHumanoid({}), createHumanoid({})];
+  ramCrew[0].root.position.set(-0.55,0.02,0); ramCrew[1].root.position.set(0.55,0.02,0); ramCrew[2].root.position.set(0,0.02,-0.9);
+  const ramCrewGroup = group(); ramCrew.forEach(r=>ramCrewGroup.add(r.root)); ramCrewGroup.visible=false; scene.add(ramCrewGroup);
+
+  const catapult = createCatapult(); catapult.group.visible=false; scene.add(catapult.group);
+  const trebuchet = createTrebuchet(); trebuchet.group.visible=false; scene.add(trebuchet.group);
+  const ballista = createBallista(); ballista.group.visible=false; scene.add(ballista.group);
+  const operator = createHumanoid({});
+  operator.root.position.set(0.9,0.02,0.3); operator.root.visible=false; scene.add(operator.root);
+
+  const stoneProj = createProjectile('stone');
+  const trebProj = createProjectile('stone');
+  const boltProj = createProjectile('bolt');
+
+  const carrier = createHumanoid({}); carrier.root.position.set(0,0.02,0); carrier.root.visible=false; scene.add(carrier.root);
+  const ammoBoxMesh = (function(){ const g=group(); g.add(boxMesh(0.16,0.14,0.16,0x5a3f2a)); return g; })();
+  carrier.weaponSlotL.add(ammoBoxMesh);
+
+  const repairer = createHumanoid({}); repairer.root.position.set(0.4,0.02,0.2); repairer.root.visible=false; scene.add(repairer.root);
+
+  const destroyTower = createSiegeTower(); destroyTower.group.visible=false; scene.add(destroyTower.group);
+  const destroyParts = destroyTower.wheels.map((w,i)=>({ mesh:w, home:w.position.clone(), seed:i+1 }))
+    .concat([{ mesh:destroyTower.body, home:destroyTower.body.position.clone(), seed:0.3 }]);
+
+  const wallSeg = createWallSegment(); wallSeg.group.visible=false; wallSeg.group.position.z=-1.0; scene.add(wallSeg.group);
+  const wallFighterA = createHumanoid({ cloth:0x5a3f2a });
+  const wallFighterB = createHumanoid({ cloth:0x3a2a4a });
+  wallFighterA.root.position.set(-0.5,2.02,0.1);
+  wallFighterB.root.position.set(0.5,2.02,0.1); wallFighterB.root.rotation.y=PI;
+  const wallFightGroup = group(); wallFightGroup.add(wallFighterA.root, wallFighterB.root); wallFightGroup.visible=false; scene.add(wallFightGroup);
+  setWeapon(wallFighterA,'sword'); setShield(wallFighterB, true); setWeapon(wallFighterB,'sword');
+
+  const gate = createGate(); gate.group.visible=false; scene.add(gate.group);
+  const gateRam = createBatteringRam(); gate.group.add(gateRam.group); gateRam.group.position.z=1.6; gateRam.group.visible=false;
+  const gateCrew = [createHumanoid({}), createHumanoid({})];
+  gateCrew[0].root.position.set(-0.4,0.02,1.6); gateCrew[1].root.position.set(0.4,0.02,1.6);
+  gateCrew.forEach(r=>gate.group.add(r.root));
+
+  const climber = createHumanoid({}); climber.root.visible=false; scene.add(climber.root);
+  const wallClimbLadder = createLadder(); wallClimbLadder.group.visible=false; scene.add(wallClimbLadder.group);
+
+  const faller = createHumanoid({}); faller.root.visible=false; scene.add(faller.root);
+
+  const allTopLevel = [hero.root, heroHorse.root, npcGroup, ladder.group, tower.group, ram.group, ramCrewGroup,
+    catapult.group, trebuchet.group, ballista.group, operator.root, carrier.root, repairer.root,
+    destroyTower.group, wallSeg.group, wallFightGroup, gate.group, climber.root, wallClimbLadder.group, faller.root];
+
+  function showOnly(...visibleObjs){
+    hideAll(allTopLevel);
+    stoneProj.visible=false; trebProj.visible=false; boltProj.visible=false;
+    visibleObjs.forEach(o=>{ if(o) o.visible = true; });
+  }
+
+  // ======================================================================
+  // CAMERA PRESETS
+  // ======================================================================
+  const PRESETS = {
+    solo:      { theta:35, phi:62, radius:3.3, targetY:1.0, minR:1.6, maxR:6 },
+    soloClose: { theta:40, phi:64, radius:2.7, targetY:1.05, minR:1.4, maxR:5 },
+    mounted:   { theta:35, phi:64, radius:3.9, targetY:1.35, minR:2.2, maxR:7 },
+    ladder:    { theta:20, phi:66, radius:4.6, targetY:1.7, minR:2.5, maxR:8 },
+    tower:     { theta:35, phi:65, radius:6.2, targetY:1.9, minR:3.5, maxR:11 },
+    ram:       { theta:25, phi:64, radius:4.6, targetY:1.3, minR:2.5, maxR:8 },
+    catapult:  { theta:35, phi:62, radius:5.0, targetY:1.2, minR:2.6, maxR:9 },
+    trebuchet: { theta:35, phi:60, radius:6.6, targetY:1.9, minR:3.2, maxR:11 },
+    ballista:  { theta:30, phi:64, radius:4.4, targetY:1.1, minR:2.4, maxR:8 },
+    carry:     { theta:30, phi:64, radius:3.4, targetY:1.0, minR:1.8, maxR:6 },
+    destroy:   { theta:35, phi:62, radius:6.0, targetY:1.6, minR:3, maxR:10 },
+    wall:      { theta:20, phi:70, radius:5.6, targetY:2.0, minR:3, maxR:9 },
+    gate:      { theta:15, phi:68, radius:5.2, targetY:1.5, minR:2.8, maxR:9 },
+    group:     { theta:30, phi:58, radius:6.2, targetY:0.95, minR:3, maxR:10 },
+    horse:     { theta:35, phi:64, radius:3.7, targetY:1.0, minR:2, maxR:7 },
+    falling:   { theta:20, phi:60, radius:5.0, targetY:1.4, minR:3, maxR:9 },
+  };
+
+  // ======================================================================
+  // ANIMATION REGISTRY
+  // ======================================================================
+  function weaponEntry(id,name,key,desc){
+    return { id, name, sub:desc, preset:'solo', setup(){ resetHumanoidPose(hero); setWeapon(hero,key); showOnly(hero.root); },
+      update(t){
+        resetJointsSoft(hero);
+        if(WEAPONS[key].isRanged || WEAPONS[key].isThrown) rangedPose(hero,t,key);
+        else meleeSwingPose(hero,t,WEAPONS[key]);
+        rig_finish(hero);
+      } };
+  }
+  // small helper: re-zero a couple fields that some pose fns rely on being 0 by default each frame
+  function resetJointsSoft(rig){ rig.hips.position.set(0,0.92,0); rig.hips.rotation.set(0,0,0); rig.root.position.set(0,0,0); rig.root.rotation.set(0,0,0); }
+  function rig_finish(rig){ /* placeholder for future post-processing hooks */ }
+
+  const CATEGORIES = [
+    { id:'movement', label:'Movement', icon:'🏃', anims:[
+      { id:'idle', name:'Idle', sub:'weight-shift & breathing', preset:'solo', setup(){ resetHumanoidPose(hero); setWeapon(hero,null); showOnly(hero.root); }, update(t){ resetJointsSoft(hero); applyIdleSway(hero,t,1); } },
+      { id:'walk', name:'Walk', sub:'in-place gait cycle', preset:'solo', setup(){ resetHumanoidPose(hero); showOnly(hero.root); }, update(t){ resetJointsSoft(hero); locomotionPose(hero,t,GAITS.walk); } },
+      { id:'run', name:'Run', sub:'quicker stride, forward lean', preset:'solo', setup(){ resetHumanoidPose(hero); showOnly(hero.root); }, update(t){ resetJointsSoft(hero); locomotionPose(hero,t,GAITS.run); } },
+      { id:'sprint', name:'Sprint', sub:'full drive, deep lean', preset:'solo', setup(){ resetHumanoidPose(hero); showOnly(hero.root); }, update(t){ resetJointsSoft(hero); locomotionPose(hero,t,GAITS.sprint); } },
+      { id:'turn', name:'Turn', sub:'pivoting step, left/right', preset:'solo', setup(){ resetHumanoidPose(hero); showOnly(hero.root); }, update(t){ resetJointsSoft(hero); turnPose(hero,t); } },
+      { id:'dodge', name:'Dodge', sub:'quick evasive sidestep', preset:'soloClose', setup(){ resetHumanoidPose(hero); showOnly(hero.root); }, update(t){ resetJointsSoft(hero); dodgePose(hero,t); } },
+      { id:'climb', name:'Climb', sub:'ladder reach-and-pull', preset:'ladder', setup(){ resetHumanoidPose(hero); hero.root.position.set(0,0.02,-0.55); showOnly(hero.root, ladder.group); }, update(t){ hero.hips.rotation.set(0,0,0); hero.root.rotation.set(0,0,0); climbPose(hero,t); } },
+      { id:'crouch', name:'Crouch', sub:'lowered stance, held', preset:'soloClose', setup(){ resetHumanoidPose(hero); showOnly(hero.root); }, update(t){ resetJointsSoft(hero); crouchPose(hero,t); } },
+    ]},
+    { id:'combat', label:'Combat', icon:'⚔️', anims:[
+      weaponEntry('sword','Sword Attack','sword','diagonal slash, one-handed'),
+      weaponEntry('greatsword','Greatsword Attack','greatsword','wide two-handed cleave'),
+      weaponEntry('axe','Axe Attack','axe','heavy chopping arc'),
+      weaponEntry('mace','Mace Attack','mace','blunt overhead smash'),
+      weaponEntry('spear','Spear Attack','spear','two-handed thrust'),
+      weaponEntry('polearm','Polearm Attack','polearm','sweeping halberd arc'),
+      weaponEntry('bow','Bow Attack','bow','draw, aim, release'),
+      weaponEntry('crossbow','Crossbow Attack','crossbow','raise, fire, reload'),
+      weaponEntry('javelin','Javelin Attack','javelin','windup throw'),
+    ]},
+    { id:'defense', label:'Defense & Damage', icon:'🛡️', anims:[
+      { id:'block', name:'Block', sub:'raised guard, held', preset:'soloClose', setup(){ resetHumanoidPose(hero); setWeapon(hero,'sword'); setShield(hero,true); showOnly(hero.root); }, update(t){ resetJointsSoft(hero); blockPose(hero,t); } },
+      { id:'parry', name:'Parry', sub:'fast deflect & reset', preset:'soloClose', setup(){ resetHumanoidPose(hero); setWeapon(hero,'sword'); setShield(hero,false); showOnly(hero.root); }, update(t){ resetJointsSoft(hero); parryPose(hero,t); } },
+      { id:'stagger', name:'Stagger', sub:'heavy recoil, off-balance', preset:'soloClose', setup(){ resetHumanoidPose(hero); showOnly(hero.root); }, update(t){ resetJointsSoft(hero); staggerPose(hero,t,true); } },
+      { id:'hitreact', name:'Hit Reaction', sub:'light flinch', preset:'soloClose', setup(){ resetHumanoidPose(hero); showOnly(hero.root); }, update(t){ resetJointsSoft(hero); staggerPose(hero,t,false); } },
+      { id:'knockdown', name:'Knockdown', sub:'fall, hold, rise', preset:'soloClose', setup(){ resetHumanoidPose(hero); showOnly(hero.root); }, update(t){ hero.root.position.set(0,0,0); hero.root.rotation.set(0,0,0); knockdownPose(hero,t); } },
+      { id:'death', name:'Death', sub:'collapse, holds final pose', preset:'soloClose', setup(){ resetHumanoidPose(hero); showOnly(hero.root); }, loop:false, update(t){ hero.root.position.set(0,0,0); hero.root.rotation.set(0,0,0); deathPose(hero,Math.min(t,1.4)); } },
+      { id:'surrender', name:'Surrender', sub:'kneel, hands raised', preset:'soloClose', setup(){ resetHumanoidPose(hero); setWeapon(hero,null); showOnly(hero.root); }, update(t){ resetJointsSoft(hero); surrenderPose(hero,t); } },
+      { id:'retreat', name:'Retreat', sub:'turn away & run', preset:'solo', setup(){ resetHumanoidPose(hero); showOnly(hero.root); }, update(t){ hero.hips.position.set(0,0.92,0); hero.hips.rotation.set(0,0,0); hero.root.position.set(0,0,0); retreatPose(hero,t); } },
+    ]},
+    { id:'mounted', label:'Mounted', icon:'🐎', anims:[
+      { id:'mount', name:'Mount', sub:'swing up into the saddle', preset:'mounted', setup(){ resetHumanoidPose(rider); resetHorsePose(heroHorse); showOnly(heroHorse.root); }, update(t){ mountTransitionPose(rider,heroHorse,t,{cycle:3.4}); } },
+      { id:'dismount', name:'Dismount', sub:'swing down off the saddle', preset:'mounted', setup(){ resetHumanoidPose(rider); resetHorsePose(heroHorse); showOnly(heroHorse.root); }, update(t){ mountTransitionPose(rider,heroHorse,t+1.7,{cycle:3.4}); } },
+      { id:'riding', name:'Riding Idle', sub:'seated sway at rest', preset:'mounted', setup(){ resetHumanoidPose(rider); resetHorsePose(heroHorse); rider.root.position.set(0,0,0); rider.root.rotation.set(0,0,0); showOnly(heroHorse.root); }, update(t){ horseGaitPose(heroHorse,t,HORSE_GAITS.idle); riderSeatPose(rider,t,HORSE_GAITS.idle); } },
+      { id:'mturn', name:'Turning', sub:'lean into the turn', preset:'mounted', setup(){ resetHumanoidPose(rider); resetHorsePose(heroHorse); rider.root.position.set(0,0,0); rider.root.rotation.set(0,0,0); showOnly(heroHorse.root); }, update(t){ horseGaitPose(heroHorse,t,HORSE_GAITS.walk); riderSeatPose(rider,t,HORSE_GAITS.walk); const s=Math.sin(t*0.4)*0.6; heroHorse.root.rotation.y=s; heroHorse.spine.rotation.z=-s*0.15; } },
+      { id:'gallop', name:'Galloping', sub:'full-speed charge cycle', preset:'mounted', setup(){ resetHumanoidPose(rider); resetHorsePose(heroHorse); rider.root.position.set(0,0,0); rider.root.rotation.set(0,0,0); showOnly(heroHorse.root); }, update(t){ horseGaitPose(heroHorse,t,HORSE_GAITS.gallop); riderSeatPose(rider,t,HORSE_GAITS.gallop); rider.spineUpper.rotation.x += 0.15; } },
+      { id:'mattack', name:'Mounted Attack', sub:'weapon swing at the canter', preset:'mounted', setup(){ resetHumanoidPose(rider); resetHorsePose(heroHorse); rider.root.position.set(0,0,0); rider.root.rotation.set(0,0,0); setWeapon(rider,'sword'); showOnly(heroHorse.root); }, update(t){ horseGaitPose(heroHorse,t,HORSE_GAITS.trot); riderSeatPose(rider,t,HORSE_GAITS.trot); const wc=WEAPONS.sword; const u=(t%wc.cycle)/wc.cycle; const e=envelope(u,wc.windup,wc.windup+wc.strike); rider.armR.shoulder.rotation.set(0.2-e*1.5,0.3-e*0.7,-0.3+e*0.9); rider.armR.elbow.rotation.x=0.3+Math.max(0,e-0.5)*0.7; } },
+      { id:'mjavelin', name:'Javelin Throw', sub:'thrown from horseback', preset:'mounted', setup(){ resetHumanoidPose(rider); resetHorsePose(heroHorse); rider.root.position.set(0,0,0); rider.root.rotation.set(0,0,0); setWeapon(rider,'javelin'); showOnly(heroHorse.root); }, update(t){ horseGaitPose(heroHorse,t,HORSE_GAITS.gallop); riderSeatPose(rider,t,HORSE_GAITS.gallop); const wc=WEAPONS.javelin; const u=(t%wc.cycle)/wc.cycle; const e=envelope(u,0.32,0.42); rider.armR.shoulder.rotation.set(0.1-e*1.6,-0.2+e*0.5,-0.2+e*1.0); rider.armR.elbow.rotation.x=0.35-Math.max(0,e-0.6)*0.25; } },
+    ]},
+    { id:'siege', label:'Siege', icon:'🏰', anims:[
+      { id:'sladder', name:'Climb Ladders', sub:'scaling under fire', preset:'ladder', setup(){ resetHumanoidPose(climber); climber.root.position.set(0,0.02,-0.55); showOnly(climber.root, ladder.group); }, update(t){ climber.hips.rotation.set(0,0,0); climber.root.rotation.set(0,0,0); climbPose(climber,t,{freq:0.6,reach:1.0}); } },
+      { id:'pushtower', name:'Push Siege Tower', sub:'crew driving it forward', preset:'tower', setup(){ resetHumanoidPose(hero); hero.root.position.set(0,0.02,-1.5); showOnly(hero.root, tower.group); }, update(t){ hero.hips.rotation.set(0,0,0); hero.root.rotation.set(0,0,0); pushTowerPose(hero,tower,t); } },
+      { id:'ram', name:'Operate Battering Ram', sub:'crew driving the ram', preset:'ram', setup(){ ramCrew.forEach(resetHumanoidPose); showOnly(ram.group, ramCrewGroup); }, update(t){ ramOperatePose(ramCrew, ram, t, {freq:0.55}); } },
+      { id:'catapult', name:'Load & Fire Catapult', sub:'wind, release, arc shot', preset:'catapult', setup(){ resetHumanoidPose(operator); operator.root.position.set(0.9,0.02,0.3); operator.root.visible=true; showOnly(catapult.group, operator.root); }, update(t){ operator.hips.rotation.set(0,0,0); engineFirePose(catapult,'catapult',operator,t,{cycle:3.2},stoneProj); } },
+      { id:'trebuchet', name:'Load & Fire Trebuchet', sub:'counterweight release', preset:'trebuchet', setup(){ resetHumanoidPose(operator); operator.root.position.set(0.9,0.02,0.6); operator.root.visible=true; showOnly(trebuchet.group, operator.root); }, update(t){ operator.hips.rotation.set(0,0,0); engineFirePose(trebuchet,'trebuchet',operator,t,{cycle:4.0},trebProj); } },
+      { id:'ballista', name:'Load & Fire Ballista', sub:'crank, draw, snap-release', preset:'ballista', setup(){ resetHumanoidPose(operator); operator.root.position.set(0,0.02,0.9); operator.root.visible=true; showOnly(ballista.group, operator.root); }, update(t){ operator.hips.rotation.set(0,0,0); engineFirePose(ballista,'ballista',operator,t,{cycle:2.6},boltProj); } },
+      { id:'carryammo', name:'Carry Ammunition', sub:'hauling supplies in-place', preset:'carry', setup(){ resetHumanoidPose(carrier); carrier.root.position.set(0,0.02,0); carrier.root.visible=true; showOnly(carrier.root); }, update(t){ carrier.hips.rotation.set(0,0,0); carrier.root.rotation.set(0,0,0); carryAmmoPose(carrier,t); } },
+      { id:'repair', name:'Repair Siege Engine', sub:'kneeling hammer strikes', preset:'carry', setup(){ resetHumanoidPose(repairer); repairer.root.position.set(0.4,0.02,0.2); repairer.root.visible=true; showOnly(repairer.root, tower.group); }, update(t){ repairer.root.rotation.set(0,0,0); repairPose(repairer,t); tower.wheels.forEach(w=>w.rotation.x=0); tower.group.position.z=0; } },
+      { id:'destroy', name:'Destroy Siege Engine', sub:'collapse & reassemble loop', preset:'destroy', setup(){ showOnly(destroyTower.group); }, update(t){ destroyEnginePose(destroyParts, t, {cycle:4.2}); } },
+    ]},
+    { id:'castle', label:'Castle Combat', icon:'🧱', anims:[
+      { id:'wallfight', name:'Wall Fighting', sub:'synced clash atop the wall', preset:'wall', setup(){ resetHumanoidPose(wallFighterA); resetHumanoidPose(wallFighterB); wallFighterA.root.position.set(-0.5,2.02,0.1); wallFighterB.root.position.set(0.5,2.02,0.1); wallFighterB.root.rotation.y=PI; showOnly(wallSeg.group, wallFightGroup); }, update(t){ wallFighterA.hips.rotation.set(0,0,0); wallFighterB.hips.rotation.set(0,0,0); meleeSwingPose(wallFighterA,t,WEAPONS.sword); const wc=WEAPONS.sword; const u=(t%wc.cycle)/wc.cycle; blockPose(wallFighterB,t); if(u>wc.windup && u<wc.windup+wc.strike+0.08){ wallFighterB.armR.shoulder.rotation.x -= 0.15; } } },
+      { id:'gateattack', name:'Gate Attack', sub:'ram crew breaking the gate', preset:'gate', setup(){ gateCrew.forEach(resetHumanoidPose); gateCrew[0].root.position.set(-0.4,0.02,1.6); gateCrew[1].root.position.set(0.4,0.02,1.6); gate.hingeL.rotation.y=0; gate.hingeR.rotation.y=0; gateRam.group.visible=true; showOnly(gate.group); }, update(t){ ramOperatePose(gateCrew, gateRam, t, {freq:0.6}); wallShakePose(gate, t, {freq:0.6}); } },
+      { id:'breach', name:'Wall Breach', sub:'crumble & reassemble loop', preset:'destroy', setup(){ showOnly(wallSeg.group); }, update(t){ destroyEnginePose(wallSeg.blocks, t, {cycle:3.6}); } },
+      { id:'wallclimb', name:'Climbing', sub:'scaling the battlements', preset:'ladder', setup(){ resetHumanoidPose(climber); climber.root.position.set(0,0.02,-0.55); showOnly(climber.root, wallClimbLadder.group); }, update(t){ climber.hips.rotation.set(0,0,0); climber.root.rotation.set(0,0,0); climbPose(climber,t,{freq:0.6,reach:1.0}); } },
+      { id:'falling', name:'Falling', sub:'knocked from the wall, tumbling down', preset:'falling', setup(){ resetHumanoidPose(faller); faller.root.visible=true; showOnly(faller.root); }, update(t){ faller.hips.rotation.set(0,0,0); fallingPose(faller,t,{cycle:3.0}); } },
+    ]},
+    { id:'npc', label:'NPC', icon:'👥', anims:[
+      { id:'formation', name:'Formation', sub:'holding ranks', preset:'group', setup(){ npcRigs.forEach(resetHumanoidPose); showOnly(npcGroup); }, update(t){ npcRigs.forEach((r,i)=>{ r.hips.position.set(0,0.92,0); formationPose(r,t,i*0.6); }); } },
+      { id:'marching', name:'Marching', sub:'synchronized advance', preset:'group', setup(){ npcRigs.forEach(resetHumanoidPose); showOnly(npcGroup); }, update(t){ npcRigs.forEach((r)=>{ marchingPose(r,t); }); } },
+      { id:'guarding', name:'Guarding', sub:'watchful, scanning stance', preset:'group', setup(){ npcRigs.forEach(resetHumanoidPose); showOnly(npcGroup); }, update(t){ npcRigs.forEach((r,i)=>{ r.hips.position.set(0,0.92,0); guardingPose(r,t,i*1.1); }); } },
+      { id:'cheering', name:'Cheering', sub:'arms raised, celebrating', preset:'group', setup(){ npcRigs.forEach(resetHumanoidPose); showOnly(npcGroup); }, update(t){ npcRigs.forEach((r,i)=>{ r.hips.rotation.set(0,0,0); cheeringPose(r,t,i*0.35); }); } },
+      { id:'fleeing', name:'Fleeing', sub:'synchronized rout', preset:'group', setup(){ npcRigs.forEach(resetHumanoidPose); showOnly(npcGroup); }, update(t){ npcRigs.forEach((r)=>{ r.hips.position.set(0,0.92,0); r.hips.rotation.set(0,0,0); r.root.position.set(r.root.position.x,0,r.root.position.z); retreatPose(r,t); }); } },
+      { id:'surrendering', name:'Surrendering', sub:'group kneeling, hands up', preset:'group', setup(){ npcRigs.forEach(resetHumanoidPose); npcRigs.forEach(r=>setWeapon(r,null)); showOnly(npcGroup); }, update(t){ npcRigs.forEach((r,i)=>{ r.root.rotation.set(0,0,0); surrenderPose(r,t+i*0.15); }); } },
+    ]},
+    { id:'horses', label:'Horses', icon:'🐴', anims:[
+      { id:'hwalk', name:'Horse Walk', sub:'four-beat walking gait', preset:'horse', setup(){ resetHorsePose(heroHorse); showOnly(heroHorse.root); }, update(t){ horseGaitPose(heroHorse,t,HORSE_GAITS.walk); } },
+      { id:'htrot', name:'Horse Trot', sub:'diagonal two-beat trot', preset:'horse', setup(){ resetHorsePose(heroHorse); showOnly(heroHorse.root); }, update(t){ horseGaitPose(heroHorse,t,HORSE_GAITS.trot); } },
+      { id:'hgallop', name:'Horse Gallop', sub:'full extension gallop', preset:'horse', setup(){ resetHorsePose(heroHorse); showOnly(heroHorse.root); }, update(t){ horseGaitPose(heroHorse,t,HORSE_GAITS.gallop); } },
+      { id:'hturn', name:'Horse Turn', sub:'body lean into a steered turn', preset:'horse', setup(){ resetHorsePose(heroHorse); showOnly(heroHorse.root); }, update(t){ horseGaitPose(heroHorse,t,HORSE_GAITS.walk); const s=Math.sin(t*0.5)*0.7; heroHorse.root.rotation.y=s; heroHorse.spine.rotation.z=-s*0.18; heroHorse.neck.rotation.y=s*0.3; } },
+      { id:'hrear', name:'Horse Rear', sub:'front legs lift, weight back', preset:'horse', setup(){ resetHorsePose(heroHorse); showOnly(heroHorse.root); }, update(t){ const period=2.6; const u=(t%period)/period; const e=envelope(u,0.2,0.55); heroHorse.legFL.hip.rotation.x=-e*1.3; heroHorse.legFR.hip.rotation.x=-e*1.2; heroHorse.legFL.knee.rotation.x=e*1.1; heroHorse.legFR.knee.rotation.x=e*1.0; heroHorse.legBL.hip.rotation.x=e*0.3; heroHorse.legBR.hip.rotation.x=e*0.3; heroHorse.legBL.knee.rotation.x=e*0.5; heroHorse.legBR.knee.rotation.x=e*0.5; heroHorse.root.rotation.x=-e*0.35; heroHorse.spine.position.y=0.98+e*0.15; heroHorse.neck.rotation.x=-0.95-e*0.4; heroHorse.head.rotation.x=-e*0.2; } },
+      { id:'hstumble', name:'Horse Stumble', sub:'leg buckle & recover', preset:'horse', setup(){ resetHorsePose(heroHorse); showOnly(heroHorse.root); }, update(t){ horseGaitPose(heroHorse,t,HORSE_GAITS.trot); const period=2.4; const u=(t%period)/period; const e=envelope(u,0.06,0.16); heroHorse.legFL.knee.rotation.x += e*1.3; heroHorse.spine.rotation.x += e*0.4; heroHorse.spine.position.y -= e*0.12; heroHorse.head.rotation.x += e*0.3; heroHorse.neck.rotation.x -= e*0.2; } },
+      { id:'hfall', name:'Horse Fall', sub:'collapse, hold, rise loop', preset:'horse', setup(){ resetHorsePose(heroHorse); showOnly(heroHorse.root); }, update(t){ const u=tri01(t/3.6); const k=smooth01(u); heroHorse.root.rotation.z = lerp(0,1.4,k); heroHorse.root.position.y = lerp(0,-0.5,k); heroHorse.root.position.x = lerp(0,0.3,k); heroHorse.legFL.hip.rotation.x = lerp(0,-0.6,k); heroHorse.legFR.hip.rotation.x = lerp(0,0.5,k); heroHorse.legBL.hip.rotation.x = lerp(0,-0.4,k); heroHorse.legBR.hip.rotation.x = lerp(0,0.4,k); heroHorse.neck.rotation.z = lerp(0,0.6,k); heroHorse.head.rotation.z = lerp(0,0.3,k); } },
+    ]},
+  ];
+
+  // ======================================================================
+  // ENGINE: selection, ticking, UI
+  // ======================================================================
+  let activeCategory = CATEGORIES[0];
+  let activeAnim = CATEGORIES[0].anims[0];
+  let clockStart = performance.now();
+
+  function selectAnim(cat, anim){
+    activeCategory = cat; activeAnim = anim;
+    clockStart = performance.now();
+    anim.setup();
+    applyPreset(PRESETS[anim.preset] || PRESETS.solo);
+    document.getElementById('animLabelCat').textContent = cat.label;
+    document.getElementById('animLabelName').textContent = anim.name;
+    buildTabs(); buildList();
+  }
+
+  function buildTabs(){
+    const el = document.getElementById('tabs');
+    el.innerHTML = '';
+    CATEGORIES.forEach(cat=>{
+      const b = document.createElement('button');
+      b.textContent = cat.icon + ' ' + cat.label;
+      if(cat.id===activeCategory.id) b.classList.add('active');
+      b.addEventListener('click', ()=>{
+        if(cat.id!==activeCategory.id){ selectAnim(cat, cat.anims[0]); }
+      });
+      el.appendChild(b);
+    });
+  }
+  function buildList(){
+    document.getElementById('panelCatName').textContent = activeCategory.icon + ' ' + activeCategory.label;
+    document.getElementById('panelCount').textContent = activeCategory.anims.length + ' animations';
+    const el = document.getElementById('animList');
+    el.innerHTML = '';
+    activeCategory.anims.forEach(anim=>{
+      const b = document.createElement('button');
+      b.innerHTML = anim.name + '<span class="sub">' + anim.sub + '</span>';
+      if(anim.id===activeAnim.id) b.classList.add('active');
+      b.addEventListener('click', ()=> selectAnim(activeCategory, anim));
+      el.appendChild(b);
+    });
+  }
+
+  // boot
+  resize();
+  selectAnim(CATEGORIES[0], CATEGORIES[0].anims[0]);
+  setTimeout(()=>{ document.getElementById('boot').classList.add('hidden'); }, 260);
+
+  // render loop
+  let lastFrame = performance.now();
+  let fpsAcc=0, fpsCount=0, fpsTimer=0;
+  function render(now){
+    requestAnimationFrame(render);
+    const dt = Math.min(0.05, (now-lastFrame)/1000);
+    lastFrame = now;
+    const elapsed = (now - clockStart)/1000;
+    try{ activeAnim.update(elapsed, dt); }catch(err){ /* fail safe: never let one bad frame break the loop */ }
+    updateCamera();
+    renderer.render(scene, camera);
+    fpsAcc += dt; fpsCount++;
+    fpsTimer += dt;
+    if(fpsTimer>0.5){
+      document.getElementById('fpsReadout').textContent = Math.round(fpsCount/fpsAcc);
+      fpsAcc=0; fpsCount=0; fpsTimer=0;
+    }
+  }
+  requestAnimationFrame(render);
+  } // end runIronCrownAnimPack
+})();
+</script>
+</body>
+</html>
